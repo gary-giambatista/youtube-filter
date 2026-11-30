@@ -197,6 +197,7 @@
             <p>The combined holdout command checks exports locally, counts matching labels once, and lists disputed titles with source references. Its live run excludes those disputes and compares a single-title baseline with two shuffled 16-title passes at fixed cutoffs. The report shows which quality gates each pass met.</p>
             <p>A rerun on the 64 previously reviewed public titles cleared the numerical gates at a negativity cutoff of 0.89 and context cutoff of 0.60. The size-16 passes caught seven and six of the eight flagged titles with zero false hides in both. The single-title pass caught five, also with zero false hides. This sample was already used during development. The release gate still needs fresh blind labels.</p>
             <p>The scoring pilot reuses complete score pairs for five minutes in Chrome session storage. The popup reports cache hits and sends only uncached titles. Missing answers stay eligible for the next scoring request. An outage leaves previously cached scores available and all videos visible.</p>
+            <p>When TypeSafe rate-limits or reports overload, the Worker passes along the wait time or defaults to three seconds. The extension remembers this pause across popup and service worker restarts. Scoring clicks during the pause can show cached scores. Sending uncached titles resumes on the next click after the pause.</p>
             <p class="refs"><a href="worker/index.ts">Scoring Worker</a> <a href="README.md">Local verification commands</a></p>
           </div>
         </div>

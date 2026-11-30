@@ -51,6 +51,8 @@ Scoring also records a session-only fingerprint for every title whose score is s
 
 An all-cache request uses the existing scores locally. Token revocation takes effect on the next Worker request or when the cached scores expire.
 
+When TypeSafe rate-limits scoring or reports overload, the pilot honors the Worker's `Retry-After` and shows how long to wait. The Worker supplies a three-second pause when TypeSafe omits a usable delay. The pause survives reopening the popup and restarting the extension worker. Cached scores remain available during the pause, and the next scoring click after it expires can request the missing scores.
+
 ### Label a holdout sample
 
 Open **Blind review** in the scoring popup, then select **Collect titles for review**. Use **Keep** or **Flag** based on the title and leave uncertain rows unlabeled. Scroll or switch YouTube pages to capture more titles. Capture and labeling stay local and work without a pilot token or Worker. Labels last for the Chrome extension session, so download them before restarting Chrome or reloading the extension.

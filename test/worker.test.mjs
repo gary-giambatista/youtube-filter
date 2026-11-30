@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWorker } from "../worker/index.ts";
 import { JEV_MODEL } from "../src/shared/jev.ts";
+import { retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
 const env = { TYPESAFE_API_KEY: "test-provider-key", YOUFILTER_PILOT_TOKEN: "test-pilot-token" };
 const noul = (value) => ({ type: "noul", noul: value });
@@ -63,4 +64,30 @@ test("pilot preserves provider cooldown without exposing the provider response",
 	assert.equal(response.status, 503);
 	assert.equal(response.headers.get("retry-after"), "9");
 	assert.deepEqual(await response.json(), { error: "provider_unavailable" });
+});
+
+test("pilot supplies a cooldown for rate limits and overload without a usable header", async () => {
+	const sample = [{ id: "t1", title: "Example" }];
+	for (const [status, retryAfter, expected] of [[429, "invalid", "3"], [529, null, "3"], [529, "2.5", "3"], [503, "8", "8"], [401, "40", null]]) {
+		const headers = retryAfter ? { "Retry-After": retryAfter } : {};
+		let calls = 0;
+		const worker = createWorker(async () => {
+			calls++;
+			return new Response(null, { status, headers });
+		});
+		const response = await worker.fetch(request(sample), env);
+		assert.equal(response.status, 503);
+		assert.equal(response.headers.get("retry-after"), expected);
+		assert.equal(calls, 1);
+	}
+});
+
+test("retry delay accepts an HTTP date and rejects invalid or overflowing hints", () => {
+	const now = Date.UTC(2026, 10, 30, 15, 1, 5);
+	assert.equal(retryAfterSeconds("Mon, 30 Nov 2026 15:01:12 GMT", now), 7);
+	assert.equal(retryAfterSeconds("Mon Nov 30 15:01:12 2026", now), 7);
+	assert.equal(retryAfterSeconds("Mon, 30 Nov 2026 15:00:00 GMT", now), 1);
+	assert.equal(retryAfterSeconds("0", now), 1);
+	assert.equal(retryAfterSeconds("junk 30", now), undefined);
+	assert.equal(retryAfterSeconds("99999999999999999999999999999", now), undefined);
 });

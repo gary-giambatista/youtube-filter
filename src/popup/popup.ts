@@ -67,7 +67,14 @@ async function initializePilot() {
 			await refreshReview?.();
 			const scored = response.rows.filter((row) => row.score).length;
 			const cacheNote = response.cachedCount ? ` (${response.cachedCount} cached)` : "";
-			status.textContent = `Scored ${scored} of ${response.rows.length} recommendations${cacheNote}.`;
+			const summary = `Scored ${scored} of ${response.rows.length} recommendations${cacheNote}.`;
+			if (response.retryAt) {
+				const seconds = Math.ceil((response.retryAt - Date.now()) / 1_000);
+				const retry = seconds > 0 ? `Try again in ${seconds} second${seconds === 1 ? "" : "s"}.` : "Try scoring again.";
+				status.textContent = scored ? `${summary} ${retry}` : `Scoring paused. ${retry}`;
+			} else {
+				status.textContent = summary;
+			}
 			for (const { title, score } of response.rows) {
 				const row = document.createElement("li");
 				const details = document.createElement("small");

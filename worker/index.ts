@@ -1,5 +1,6 @@
 import { buildJevRequest, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
+import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
 const MAX_BODY_BYTES = 16_384;
 const PROVIDER_URL = "https://api.typesafe.ai/v1/systemone";
@@ -102,8 +103,12 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 					signal: AbortSignal.timeout(3_000),
 				});
 				if (!upstream.ok) {
-					const retryAfter = upstream.headers.get("retry-after");
-					return respond({ error: "provider_unavailable" }, 503, retryAfter ? { "Retry-After": retryAfter } : undefined);
+					const busy = upstream.status === 429 || upstream.status === 529;
+					const providerDelay = busy || upstream.status === 503
+						? retryAfterSeconds(upstream.headers.get("retry-after"))
+						: undefined;
+					const delay = providerDelay ?? (busy ? DEFAULT_RETRY_AFTER_SECONDS : undefined);
+					return respond({ error: "provider_unavailable" }, 503, delay ? { "Retry-After": String(delay) } : undefined);
 				}
 				const answers = readAnswers(await upstream.json());
 				if (!answers) return respond({ error: "provider_unavailable" }, 503);

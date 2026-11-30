@@ -90,7 +90,7 @@ function setup(t, workerFetch, titleCount, route = "/") {
 			AbortSignal,
 			TextEncoder,
 			crypto: webcrypto,
-			Date: { now: () => Date.now() + clockOffset },
+			Date: class extends Date { static now() { return Date.now() + clockOffset; } },
 		});
 	}
 	restartBackground();
@@ -245,6 +245,45 @@ test("pilot cache preserves hits during an outage and clears them after token re
 	assert.match(popup.querySelector("#pilot-status").textContent, /rejected this pilot token/);
 	await score(popup, token);
 	assert.deepEqual(requests.at(-1).titles, ["Pilot title 0", "Pilot title 1"]);
+});
+
+test("rate-limited scoring keeps cached scores and skips network calls until the pause expires", async (t) => {
+	const token = "rate-limit-test-token";
+	const requests = [];
+	let workerCalls = 0;
+	const worker = createWorker(async (_url, { body }) => {
+		const { state, questions } = JSON.parse(body);
+		requests.push(Object.values(state.titles));
+		if (requests.length === 2) return new Response(null, { status: 429, headers: { "Retry-After": "9" } });
+		const answers = Object.fromEntries(Object.keys(questions).filter((id) => requests.length !== 1 || id.startsWith("t1"))
+			.map((id) => [id, { type: "noul", noul: 0.70 }]));
+		return Response.json({ model: JEV_MODEL, answers });
+	});
+	const { popup, openPopup, restartBackground, advanceClock, session } = setup(t, (url, init) => {
+		workerCalls++;
+		return worker.fetch(new Request(url, init), { TYPESAFE_API_KEY: "fake-provider-key", YOUFILTER_PILOT_TOKEN: token });
+	}, 2);
+	await score(popup, token);
+	await score(popup, token);
+	assert.match(popup.querySelector("#pilot-status").textContent, /1 cached.*Try again in \d+ seconds/);
+	assert.equal(workerCalls, 2);
+	assert.ok((await session.get()).pilotScoreCooldown > Date.now());
+
+	restartBackground();
+	const reopened = openPopup();
+	await score(reopened, token);
+	assert.match(reopened.querySelector("#pilot-status").textContent, /1 cached.*Try again in \d+ seconds/);
+	assert.match(reopened.querySelector("#pilot-results").textContent, /Pilot title 1Score unavailable/);
+	await score(openPopup(), "another-token");
+	assert.equal(workerCalls, 2);
+	assert.deepEqual(requests, [["Pilot title 0", "Pilot title 1"], ["Pilot title 1"]]);
+
+	advanceClock(10_000);
+	assert.equal(workerCalls, 2);
+	await score(reopened, token);
+	assert.equal(workerCalls, 3);
+	assert.deepEqual(requests.at(-1), ["Pilot title 1"]);
+	assert.equal(reopened.querySelector("#pilot-status").textContent, "Scored 2 of 2 recommendations (1 cached).");
 });
 
 test("concurrent pilot requests keep a bounded cache without dropping score writes", async (t) => {
