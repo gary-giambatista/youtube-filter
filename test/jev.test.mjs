@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { TypeSafeClient } from "@typesafe-ai/sdk";
+import { MODEL, measure, readExamples, summarize } from "../eval/jev.ts";
+import { readJevProbability } from "../src/shared/jev.ts";
+
+test("the Jev SDK maps unordered answers and reports missing and unexpected IDs", async () => {
+	const examples = readExamples("calibration\tflag\tFlagged title\ncalibration\tkeep\tNeutral title");
+	const client = new TypeSafeClient({
+		apiKey: "test-api-key",
+		baseURL: "https://api.typesafe.ai",
+		compression: false,
+		logLevel: "off",
+		retry: { maxRetries: 0 },
+		fetch: async (input, init) => {
+			const request = new Request(input, init);
+			assert.equal(new URL(request.url).pathname, "/v1/systemone");
+			const payload = await request.json();
+			assert.equal(payload.model, MODEL);
+			assert.deepEqual(payload.state.titles, { t001: "Flagged title", t002: "Neutral title" });
+			assert.match(payload.questions.t001.instructions, /t001/);
+			return Response.json({
+				model: MODEL,
+				answers: { t003: { type: "noul", noul: 0.99 }, t001: { type: "noul", noul: 0.95 } },
+				usage: { input_tokens: 37, output_tokens: 10 },
+			});
+		},
+	});
+	const report = summarize(examples, await measure(client, examples, 8, "a", 0), 0.8);
+	assert.deepEqual(report.missingIds, ["t002"]);
+	assert.equal(report.unexpectedIds, 1);
+	assert.equal(report.inputTokens, 37);
+	assert.equal(report.recall, 1);
+	assert.equal(report.precision, 1);
+	assert.equal(report.accuracy, 1);
+	assert.equal(report.truePositive, 1);
+	assert.equal(report.trueNegative, 1);
+});
+
+test("the framing rubric sums mutually exclusive flag categories and rejects incomplete responses", () => {
+	const probabilities = {
+		ordinary_reporting_or_review: 0.25,
+		benign_or_unclear: 0.125,
+		personal_ridicule: 0.25,
+		fear_bait: 0.125,
+		contempt_bait: 0.25,
+	};
+	const answer = { type: "choice", probabilities };
+	assert.equal(readJevProbability(answer, "negativity-choice-v1"), 0.625);
+	assert.equal(readJevProbability(answer), undefined);
+	assert.equal(readJevProbability({ ...answer, probabilities: { ...probabilities, fear_bait: 0.5 } }, "negativity-choice-v1"), undefined);
+});
+
+test("the benchmark corpus has disjoint calibration and holdout splits", async () => {
+	const examples = readExamples(await readFile(new URL("../eval/titles.tsv", import.meta.url), "utf8"));
+	assert.equal(examples.length, 152);
+	for (const split of ["calibration", "holdout"]) {
+		const group = examples.filter((example) => example.split === split);
+		assert.equal(group.length, 76);
+		assert.equal(group.filter((example) => example.negative).length, 38);
+	}
+});

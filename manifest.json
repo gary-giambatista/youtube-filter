@@ -21,27 +21,20 @@
 		"128": "assets/icons/icon128.png"
 	},
 	"background": {
-		"service_worker": "src/content/background.js",
+		"service_worker": "src/content/background.ts",
 		"type": "module"
 	},
 	"content_scripts": [
 		{
 			"run_at": "document_idle",
-			"matches": [
-				"https://www.youtube.com/",
-				"https://www.youtube.com/watch?v=*"
-			],
-			"js": ["src/content/contentScript.js"]
+			"matches": ["https://www.youtube.com/*"],
+			"js": ["src/content/contentScript.ts"]
 		},
 		{
-			"matches": [
-				"https://www.youtube.com/",
-				"https://www.youtube.com/watch?v=*"
-			],
+			"matches": ["https://www.youtube.com/*"],
 			"css": ["src/content/content.css"],
 			"run_at": "document_start"
 		}
 	],
-	"permissions": ["storage"],
-	"host_permissions": ["https://ytfilter.smallsmallserver.duckdns.org/analyze"]
+	"permissions": ["storage"]
 }

@@ -1,6 +1,7 @@
 # Node modules and dependency files
 node_modules/
 dist/
+dist-mock/
 
 # Logs and system files
 npm-debug.log*

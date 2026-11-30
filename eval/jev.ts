@@ -1,0 +1,188 @@
+import { APIError, TypeSafeClient } from "@typesafe-ai/sdk";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+import { buildJevRequest, JEV_MODEL as MODEL, JEV_RUBRICS, readJevProbability, type JevRubricVersion } from "../src/shared/jev.ts";
+
+export { MODEL };
+const SIZES = [1, 4, 8, 16];
+const MIN_INTERVAL_MS = 300;
+
+type Example = { id: string; split: "calibration" | "holdout"; negative: boolean; title: string };
+
+export function readExamples(input: string): Example[] {
+	const examples = input.trim().split(/\r?\n/).map((line, index): Example => {
+		const [split, label, title, ...extra] = line.split("\t");
+		if ((split !== "calibration" && split !== "holdout") || (label !== "flag" && label !== "keep") || !title?.trim() || extra.length) {
+			throw new Error(`Invalid example at line ${index + 1}`);
+		}
+		return { id: `t${String(index + 1).padStart(3, "0")}`, split, negative: label === "flag", title };
+	});
+	const splitsByTitle = new Map<string, Example["split"]>();
+	for (const example of examples) {
+		const previous = splitsByTitle.get(example.title);
+		if (previous && previous !== example.split) throw new Error(`Example ${example.id} is present in both splits`);
+		splitsByTitle.set(example.title, example.split);
+	}
+	return examples;
+}
+
+export async function measure(client: TypeSafeClient, examples: Example[], batchSize: number, seed: string, interval = MIN_INTERVAL_MS, rubric?: JevRubricVersion) {
+	const ordered = examples
+		.map((example) => ({ example, order: createHash("sha256").update(`${seed}/${example.id}`).digest("hex") }))
+		.sort((a, b) => a.order.localeCompare(b.order))
+		.map(({ example }) => example);
+	const scores = new Map<string, number>();
+	const latency: number[] = [];
+	let inputTokens = 0;
+	let requestsWithUsage = 0;
+	let titlesWithUsage = 0;
+	let rateLimited = 0;
+	let failed = 0;
+	let unexpectedIds = 0;
+	let waitMs = 0;
+	for (let index = 0; index < ordered.length; index += batchSize) {
+		if (waitMs) await delay(waitMs);
+		waitMs = interval;
+		const batch = ordered.slice(index, index + batchSize);
+		const started = performance.now();
+		try {
+			const response = await client.systemOne(buildJevRequest(batch, rubric));
+			if (response.model !== MODEL) throw new Error(`Unexpected model ID returned for pinned benchmark`);
+			latency.push(performance.now() - started);
+			if (typeof response.usage.input_tokens === "number") {
+				inputTokens += response.usage.input_tokens;
+				requestsWithUsage++;
+				titlesWithUsage += batch.length;
+			}
+			const expectedIds = new Set(batch.map(({ id }) => id));
+			for (const [id, answer] of Object.entries(response.answers)) {
+				if (!expectedIds.has(id)) {
+					unexpectedIds++;
+					continue;
+				}
+				const probability = readJevProbability(answer, rubric);
+				if (probability !== undefined) scores.set(id, probability);
+			}
+		} catch (error) {
+			if (!(error instanceof APIError)) throw error;
+			if (error.status === 429) {
+				rateLimited++;
+				const retryAfter = error.headers.get("retry-after");
+				const retryMs = retryAfter && /^\d+(\.\d+)?$/.test(retryAfter)
+					? Number(retryAfter) * 1000 : retryAfter ? Date.parse(retryAfter) - Date.now() : 0;
+				waitMs = Math.max(2_000, retryMs || 0);
+				if (waitMs > 30_000) throw new Error("TypeSafe requested a cooldown over 30 seconds. Run the benchmark again after the cooldown.");
+			} else if (error.status >= 500) {
+				failed++;
+			} else {
+				throw new Error(`TypeSafe rejected the benchmark request (HTTP ${error.status}).`);
+			}
+		}
+	}
+	latency.sort((a, b) => a - b);
+	const p95 = latency[Math.ceil(latency.length * 0.95) - 1];
+	return {
+		scores,
+		batchSize,
+		seed,
+		requests: Math.ceil(ordered.length / batchSize),
+		p95Ms: p95 === undefined ? null : Math.round(p95),
+		inputTokens,
+		requestsWithUsage,
+		inputTokensPerTitle: titlesWithUsage ? inputTokens / titlesWithUsage : null,
+		rateLimited,
+		failed,
+		unexpectedIds,
+	};
+}
+
+type Measurement = Awaited<ReturnType<typeof measure>>;
+
+export function summarize(examples: Example[], measurement: Measurement, threshold: number, baseline?: Measurement) {
+	const { scores, ...stats } = measurement;
+	const falsePositiveIds: string[] = [];
+	const falseNegativeIds: string[] = [];
+	const changedIds: string[] = [];
+	const missingIds: string[] = [];
+	let truePositive = 0;
+	let positive = 0;
+	for (const { id, negative } of examples) {
+		if (negative) positive++;
+		const score = scores.get(id);
+		if (score === undefined) missingIds.push(id);
+		const flagged = score !== undefined && score >= threshold;
+		const before = baseline?.scores.get(id);
+		if (score !== undefined && before !== undefined && flagged !== (before >= threshold)) changedIds.push(id);
+		if (flagged && negative) truePositive++;
+		if (flagged && !negative) falsePositiveIds.push(id);
+		if (!flagged && negative) falseNegativeIds.push(id);
+	}
+	const precision = truePositive / (truePositive + falsePositiveIds.length);
+	const recall = truePositive / positive;
+	const falsePositiveRate = falsePositiveIds.length / (examples.length - positive);
+	const trueNegative = examples.length - positive - falsePositiveIds.length;
+	const accuracy = (truePositive + trueNegative) / examples.length;
+	return { ...stats, accuracy, truePositive, trueNegative, precision, recall, falsePositiveRate, missingIds, falsePositiveIds, falseNegativeIds, changedIds };
+}
+
+function meetsQualityGate(result: ReturnType<typeof summarize>, reference: ReturnType<typeof summarize>) {
+	return result.missingIds.length === 0 && result.unexpectedIds === 0
+		&& reference.missingIds.length === 0 && reference.unexpectedIds === 0
+		&& result.precision >= 0.9
+		&& result.falsePositiveRate <= reference.falsePositiveRate + 0.02
+		&& result.recall >= reference.recall - 0.02;
+}
+
+function compare(examples: Example[], measurements: Measurement[], threshold: number) {
+	const [baseline] = measurements;
+	const reference = summarize(examples, baseline, threshold);
+	const runs = measurements.map((measurement) => {
+		const result = summarize(examples, measurement, threshold, baseline);
+		return { ...result, passesQualityGate: meetsQualityGate(result, reference) };
+	});
+	const passingSizes = SIZES.filter((size) => runs.filter((run) => run.batchSize === size).every((run) => run.passesQualityGate));
+	return { passingSizes, runs };
+}
+
+async function main() {
+	const [split = "calibration", thresholdArgument = "0.8", dataPath, rubricArgument = "negativity-v1"] = process.argv.slice(2);
+	const threshold = Number(thresholdArgument);
+	const rubric = JEV_RUBRICS.find((version) => version === rubricArgument);
+	if ((split !== "calibration" && split !== "holdout") || !Number.isFinite(threshold) || threshold <= 0 || threshold >= 1 || !rubric) {
+		throw new Error(`Usage: npm run eval:jev -- [calibration|holdout] [threshold between 0 and 1] [titles.tsv] [${JEV_RUBRICS.join("|")}]`);
+	}
+	if (!process.env.TYPESAFE_API_KEY) throw new Error("Set TYPESAFE_API_KEY in your local environment to run the live benchmark.");
+	const examples = readExamples(await readFile(dataPath ?? new URL("titles.tsv", import.meta.url), "utf8"))
+		.filter((example) => example.split === split);
+	if (!examples.some((example) => example.negative) || !examples.some((example) => !example.negative)) {
+		throw new Error("Both flagged and kept examples are needed in the selected split.");
+	}
+	const client = new TypeSafeClient({ baseURL: "https://api.typesafe.ai", retry: { maxRetries: 0 }, logLevel: "off" });
+	const measurements = [await measure(client, examples, 1, "a", MIN_INTERVAL_MS, rubric)];
+	for (const size of SIZES.slice(1)) {
+		for (const seed of ["a", "b"]) {
+			await delay(MIN_INTERVAL_MS);
+			measurements.push(await measure(client, examples, size, seed, MIN_INTERVAL_MS, rubric));
+		}
+	}
+	// Only use calibration results to choose a threshold. Rescoring uses the original probabilities.
+	const calibration = split === "calibration" ? [0.7, 0.75, 0.8, 0.85, 0.9, 0.95].map((candidate) => {
+		const { passingSizes, runs } = compare(examples, measurements, candidate);
+		return { threshold: candidate, passingSizes, runs: runs.map(({ batchSize, seed, precision, recall, falsePositiveRate }) => (
+			{ batchSize, seed, precision, recall, falsePositiveRate }
+		)) };
+	}) : undefined;
+	const comparison = compare(examples, measurements, threshold);
+	const corpus = dataPath ? basename(dataPath) : "titles.tsv";
+	console.log(JSON.stringify({ model: MODEL, rubric, corpus, split, titles: examples.length, threshold, ...comparison, calibration }, null, 2));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	void main().catch((error: unknown) => {
+		console.error(error instanceof Error ? error.message : "The Jev benchmark failed.");
+		process.exitCode = 1;
+	});
+}

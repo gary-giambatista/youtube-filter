@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Repository assessment and revival plan for the YouFilter.ai Chrome extension.">
+  <title>YouFilter.ai Revival Plan</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f8f6ef;
+      --panel: #fffdf8;
+      --ink: #192822;
+      --muted: #485a51;
+      --green: #145640;
+      --line: #cdd5c9;
+      --hero: #153c31;
+      --mint: #d5ebd3;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 1rem/1.6 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    a { color: var(--green); text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    code { font-size: .88em; overflow-wrap: anywhere; }
+    h1, h2, h3, p, ul, ol, dl { margin: 0; }
+    p + p, li + li { margin-top: .55rem; }
+    ul, ol { padding-inline-start: 1.3rem; }
+    h1, h2 { font-family: Georgia, serif; font-weight: 500; line-height: 1.08; }
+    h2 { font-size: clamp(1.95rem, 4vw, 2.65rem); margin-bottom: 1.15rem; }
+    h3 { font-size: 1.08rem; line-height: 1.35; }
+    time, .eyebrow { font-size: .82rem; }
+    .eyebrow { font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .wrap { width: min(100% - 2.5rem, 70rem); margin-inline: auto; }
+    .skip { position: absolute; top: .5rem; left: .5rem; padding: .5rem; background: var(--panel); }
+    .skip:not(:focus) { clip-path: inset(50%); }
+    .hero { background: var(--hero); color: #fffdf5; padding: clamp(2.6rem, 8vw, 5.8rem) 0 2.3rem; }
+    .hero .eyebrow, .hero time { color: var(--mint); }
+    h1 { font-size: clamp(2.6rem, 7.5vw, 5.7rem); letter-spacing: -.045em; margin: .68rem 0 1.1rem; }
+    .lede { max-width: 49rem; font-size: clamp(1.05rem, 2vw, 1.31rem); }
+    .meta { display: flex; flex-wrap: wrap; gap: .45rem 1.35rem; margin-top: 2rem; padding-top: .85rem; border-top: 1px solid #658777; font-size: .85rem; }
+    .layout { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: clamp(1.3rem, 5vw, 4.5rem); padding-block: 2.6rem 4rem; }
+    nav { position: sticky; top: 1.3rem; align-self: start; }
+    nav ul { list-style: none; padding: 0; border-top: 1px solid var(--line); margin-top: .6rem; }
+    nav li { margin: 0; border-bottom: 1px solid var(--line); }
+    nav a { display: block; padding: .52rem 0; font-size: .88rem; }
+    section + section { margin-top: 2.85rem; padding-top: 2.25rem; border-top: 1px solid var(--line); }
+    section { scroll-margin-top: 1.2rem; }
+    .decision { padding: 1.2rem 1.3rem; background: #e8f0e4; border-left: 4px solid var(--green); }
+    .decision strong { color: #124832; }
+    .notice { font-size: .9rem; color: var(--muted); margin-top: 1rem; }
+    .refs { color: var(--muted); font-size: .84rem; margin-top: .4rem; }
+    .refs a + a { margin-inline-start: .55rem; }
+    .findings > div { display: grid; grid-template-columns: minmax(7rem, 1fr) 3.25fr; gap: .3rem 1.2rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
+    .findings dt { font-weight: 700; }
+    .findings dd { margin: 0; }
+    .stack { display: grid; gap: .85rem; margin: .9rem 0; }
+    .stack h3 { margin-bottom: .28rem; }
+    .flow { background: #e8f0e4; color: #174536; padding: .68rem .9rem; margin: .9rem 0 1.1rem; font-weight: 650; }
+    .sample { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin: 1rem 0; }
+    .sample > div { min-width: 0; padding: .75rem .85rem; background: var(--panel); border: 1px solid var(--line); }
+    pre { margin: .45rem 0 0; white-space: pre-wrap; font-size: .88rem; line-height: 1.45; }
+    pre code { font-size: 1em; }
+    .host-table { margin-top: .85rem; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: .95rem; }
+    th, td { padding: .65rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    thead { background: #e8f0e4; }
+    tbody th { width: 29%; }
+    .steps { list-style: none; counter-reset: steps; padding: 0; }
+    .steps li { position: relative; padding: 1rem .2rem 1rem 2.85rem; margin: 0; border-bottom: 1px solid var(--line); counter-increment: steps; }
+    .steps li::before { content: counter(steps); position: absolute; left: 0; top: 1rem; width: 1.85rem; height: 1.85rem; border-radius: 50%; background: #e8f0e4; color: var(--green); text-align: center; line-height: 1.85rem; font-weight: 700; }
+    .steps p { margin-top: .28rem; }
+    .gate { font-weight: 650; color: var(--green); }
+
+    @media (max-width: 48rem) {
+      .layout { grid-template-columns: 1fr; padding-top: 1.4rem; }
+      nav { position: static; }
+      nav ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding-top: .3rem; }
+      nav li { border: 0; }
+      nav a { padding: .25rem 0; }
+    }
+    @media (max-width: 34rem) {
+      .wrap { width: min(100% - 1.65rem, 70rem); }
+      .findings > div, .sample { grid-template-columns: 1fr; }
+      th, td { padding-inline: .35rem; }
+    }
+    @media print {
+      body, .hero { background: white; color: #111; font-size: 10pt; }
+      .hero { padding: 0 0 .6rem; }
+      .hero .eyebrow, .hero time { color: #222; }
+      h1 { font-size: 31pt; margin-block: .3rem; }
+      h2 { font-size: 20pt; break-after: avoid; }
+      .layout { display: block; padding: .6rem 0; }
+      .wrap { width: 100%; }
+      nav, .skip { display: none; }
+      section + section { margin-top: 1.2rem; padding-top: .9rem; }
+      .findings > div, .stack > div, .steps li, tr, .sample { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#plan">Skip to project plan</a>
+  <header class="hero">
+    <div class="wrap">
+      <p class="eyebrow">YouFilter.ai</p>
+      <h1>Revival plan</h1>
+      <p class="lede">Bring back negativity and Shorts filtering on YouTube’s home feed and watch-page recommendations. Restore the extension locally, then test Jev and launch a small hosted pilot.</p>
+      <div class="meta">
+        <span><time datetime="2026-11-29">November 29, 2026</time></span>
+        <span>Branch <code>revival/project-plan</code></span>
+        <span>Baseline <code>9f136dc</code></span>
+      </div>
+    </div>
+  </header>
+  <div class="wrap layout">
+    <nav aria-label="On this page">
+      <p class="eyebrow">On this page</p>
+      <ul>
+        <li><a href="#recommendation">Recommendation</a></li>
+        <li><a href="#progress">Progress</a></li>
+        <li><a href="#assessment">Repository assessment</a></li>
+        <li><a href="#extension">Extension repair</a></li>
+        <li><a href="#jev">Jev and batching</a></li>
+        <li><a href="#hosting">Hosting and cost</a></li>
+        <li><a href="#milestones">Milestones</a></li>
+      </ul>
+    </nav>
+    <main id="plan" tabindex="-1">
+      <section id="recommendation" aria-labelledby="recommendation-title">
+        <h2 id="recommendation-title">Recommendation</h2>
+        <div class="decision">
+          <p><strong>Fix discovery and failure handling first.</strong> Use a mock classifier to recover the existing Chrome extension flow. Add plain TypeScript as you touch settings, messages, and the new API. Revisit Effect if coordinating provider calls, retries, and cancellation becomes hard to maintain. <a href="https://effect.website/docs/v4/getting-started/why-effect">Effect documentation</a></p>
+          <p><strong>Try Jev in a small TypeScript Cloudflare Worker.</strong> Use the official SDK for a local experiment and the documented HTTP endpoint from the Worker. Start with the browser cache. Keep Jake’s Rust backend in Git as a reference and as a route back to a container deployment if needed.</p>
+        </div>
+        <p class="notice">Revival scope follows the existing popup and settings. Search results, custom filters, accounts, and billing can follow after the existing surfaces work again. See <a href="README.md">README</a> and <a href="plans.md">earlier project notes</a>.</p>
+      </section>
+
+      <section id="progress" aria-labelledby="progress-title">
+        <h2 id="progress-title">Progress</h2>
+        <div class="stack">
+          <div>
+            <h3>Local extension repair</h3>
+            <p>The TypeScript extension scans initial and newly loaded cards, follows home and watch navigation, and applies saved settings on both surfaces. The mock build exercises eight-title batches and unavailable responses without using a provider. Automated fixtures cover legacy and modern cards, reused cards, navigation, and popup writes. Live YouTube still needs a signed-in and signed-out smoke test.</p>
+            <p class="refs"><a href="README.md">Local build instructions</a> <a href="test/extension.test.mjs">Extension fixture tests</a></p>
+          </div>
+          <div>
+            <h3>Jev evaluation</h3>
+            <p>The November 30, 2026 benchmark used <code>jev-1.14.0</code> and 152 synthetic titles, split evenly between calibration and holdout. We chose 0.80 on calibration, then applied it unchanged to the holdout. All four sizes passed on the synthetic data.</p>
+            <div class="host-table">
+              <table aria-label="Jev holdout results per pass">
+                <thead><tr><th scope="col">Batch size</th><th scope="col">Requests</th><th scope="col">Correct</th><th scope="col">Request p95</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">1</th><td>76</td><td>75 of 76</td><td>117 ms</td></tr>
+                  <tr><th scope="row">4</th><td>19</td><td>76 of 76</td><td>101–183 ms</td></tr>
+                  <tr><th scope="row">8</th><td>10</td><td>76 of 76</td><td>89–101 ms</td></tr>
+                  <tr><th scope="row">16</th><td>5</td><td>76 of 76</td><td>99–108 ms</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="notice">Each batch size above 1 ran with two title orders. The single-title run missed one Spanish title about mockery. Every batched run flagged it, and no run flagged a title labeled to keep. Across both synthetic splits, 288 requests returned 213,169 billable input tokens with no missing or unexpected answers or HTTP 429s. Estimated inference cost was $0.009. <a href="https://docs.typesafe.ai/models">TypeSafe pricing</a></p>
+            <p class="refs"><a href="eval/jev.ts">Benchmark</a> <a href="eval/titles.tsv">Synthetic labels</a></p>
+          </div>
+          <div>
+            <h3>Public YouTube title check</h3>
+            <p>We applied the same model, rubric, and 0.80 threshold to 128 archived U.S. trending titles from 2025. One pass at size 16 used 8 requests and 19,242 input tokens, compared with 128 requests and 50,922 tokens for single-title calls. No answers were missing, mismatched, or rate-limited across 240 calls. Estimated inference cost was $0.0077.</p>
+            <p>No size cleared the 90% precision gate. The false hides included film and tech reviews, sports coverage, and playful criticism. The table shows overall accuracy, the share of flags that matched the labels (precision), and the two kinds of error.</p>
+            <div class="host-table">
+              <table aria-label="Public-title filtering errors by batch size">
+                <thead><tr><th scope="col">Run</th><th scope="col">Correct</th><th scope="col">Precision</th><th scope="col">False hides</th><th scope="col">Misses</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Single title</th><td>121 of 128</td><td>56%</td><td>7</td><td>0</td></tr>
+                  <tr><th scope="row">Batch of 16, order A</th><td>120 of 128</td><td>53%</td><td>7</td><td>1</td></tr>
+                  <tr><th scope="row">Batch of 16, order B</th><td>121 of 128</td><td>60%</td><td>4</td><td>3</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="notice">A filter that kept every title visible would already get 119 of 128 labels right. Precision and misses tell us more about when hiding is justified.</p>
+            <p>On the same titles, a narrower rubric focused on personal ridicule, pile-ons, and alarmist hooks reduced false hides from 4–7 to 0–1 per size-16 pass. It found 3 of the 9 originally flagged titles in each pass. That is a development result. Review the boundary between harsh criticism and hostility, then test a fixed rubric and threshold on fresh, independently labeled titles.</p>
+            <p class="notice">The sample used 56 titles from outside a trigger-word set, 56 from within it, and 16 hand-picked boundary cases. A single reviewer labeled the titles before inference. The nine flagged titles give a directional quality check. This sample does not estimate the mix on personalized feeds. <a href="https://github.com/kanat-analytics/youtube-data-cleaning/blob/main/youtube_trending_clean_US.xlsx">2025 U.S. trending archive</a></p>
+          </div>
+          <div>
+            <h3>Higher-cutoff validation</h3>
+            <p>On the 128 development titles, we compared the two yes/no rubrics with a third rubric that distinguishes ordinary reviews, unclear or playful wording, personal ridicule, fear bait, and contempt. With the original rubric, a cutoff of 0.91 reduced false hides to one per size-16 pass and caught five of nine labeled negatives.</p>
+            <p>We fixed 0.91 before running on 64 fresh public titles, eight labeled for hiding. In each size-16 pass, the higher cutoff agreed with 61 of 64 labels. Precision improved from 50–64% to 78–86%. The higher cutoff caused one or two false hides and missed one or two of the eight labeled negatives. Each batched pass used four requests, compared with 64 for single titles.</p>
+            <p class="notice">The new titles are disjoint from development by video ID and use the same title-only rubric with draft labels from one reviewer. The sample includes hand-picked hostile titles and archived controls. With few labeled positives and precision still below 90%, these results support further evaluation before automatic hiding.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="assessment" aria-labelledby="assessment-title">
+        <h2 id="assessment-title">Repository assessment</h2>
+        <p class="notice">This assessment describes baseline <code>9f136dc</code>. File links point to the revival branch.</p>
+        <dl class="findings">
+          <div>
+            <dt>Packaging</dt>
+            <dd>Manifest V3 with Vite, a content script and stylesheet, a popup, and a background service worker. Injection covers the YouTube homepage and matching watch URLs. The background fetch and host permission point at the former backend. The npm test script is a placeholder.<p class="refs"><a href="manifest.json">Manifest</a> <a href="vite.config.js">Vite configuration</a> <a href="package.json">Package scripts</a></p></dd>
+          </div>
+          <div>
+            <dt>Discovery</dt>
+            <dd>The script chooses selectors once at startup, looks for <code>#video-title</code>, and attaches a direct-child observer. The observer setup does not scan cards already present. Nested updates, route changes, and mutations during an active pass can leave cards unprocessed.<p class="refs"><a href="src/content/contentScript.ts">Revival content script</a></p></dd>
+          </div>
+          <div>
+            <dt>Settings and visibility</dt>
+            <dd>The popup stores an array under <code>userSettings</code>. Live messages target the exact homepage URL. Incoming settings update variables, so cards already hidden or blurred may keep their old styles. The script applies a loading blur before confirming that a title exists.<p class="refs"><a href="src/popup/popup.ts">Revival popup script</a> <a href="src/content/content.css">Filter styles</a></p></dd>
+          </div>
+          <div>
+            <dt>Request and cache</dt>
+            <dd>Each uncached card starts its own browser message and <code>POST /analyze</code>. Provider and network failures can become <code>null</code> or <code>false</code> and be written to the five-day cache. Concurrent writes to the same storage object can also overwrite entries.<p class="refs"><a href="src/content/background.ts">Revival service worker</a></p></dd>
+          </div>
+          <div>
+            <dt>Backend</dt>
+            <dd>Jake’s Axum service accepts one title and checks Redis before calling OpenAI’s <code>gpt-4o-mini</code>. It caches the boolean for a year. Redis is a hard dependency on the request path, and handler failures can come back as HTTP 200 with an error field. The service is offline according to the project handoff.<p class="refs"><a href="backend/src/main.rs">Rust handler</a> <a href="backend/Dockerfile">Dockerfile</a> <a href="backend/docker.md">Hosting notes</a></p></dd>
+          </div>
+        </dl>
+        <p class="notice">The baseline production build generated <code>dist/</code>. Vite skipped its online manifest schema check when the schema host was unreachable. Live YouTube markup and Jev classification quality still need direct verification. Selector candidates below come from published DOM observations and filter rules.</p>
+      </section>
+
+      <section id="extension" aria-labelledby="extension-title">
+        <h2 id="extension-title">Extension repair</h2>
+        <div class="stack">
+          <div>
+            <h3>Capture the home and watch variants</h3>
+            <p>Inspect desktop Chrome signed in and signed out. Collect minimal markup fixtures for the home grid, watch sidebar, and Shorts shelves. Try <code>ytd-rich-item-renderer</code> on home and both <code>ytd-compact-video-renderer</code> and <code>yt-lockup-view-model</code> on watch. Resolve title text from a verified title-bearing video link or the legacy <code>#video-title</code>. Derive identity from the video link. Use <code>/shorts/</code> links and verified Shorts components so generic shelves stay visible.</p>
+            <p class="refs"><a href="https://github.com/emmfreak/yt-filter-v2/blob/main/CLAUDE.md">Published DOM capture</a> <a href="https://github.com/brave/adblock-lists/blob/master/brave-lists/yt-shorts.txt">Brave Shorts rules</a></p>
+          </div>
+          <div>
+            <h3>Follow the active route and settings</h3>
+            <p>Mount a route-scoped observer and scan immediately once settings load. Rebind when YouTube navigation or container replacement changes the active surface. Coalesce nested card updates and queue work that arrives during a request. Verify the card’s current video ID and title before applying a response. Use storage change events to reapply blur, hide, hover, and Shorts settings on both surfaces without a reload.</p>
+            <p class="refs"><a href="https://developer.chrome.com/docs/extensions/reference/api/storage">Chrome storage events</a></p>
+          </div>
+          <div>
+            <h3>Type the boundaries and make failures recoverable</h3>
+            <p>Keep Vite and the popup. Add strict TypeScript and a type-check command, then migrate message and settings types before DOM adapters. Decode stored preferences and network JSON at runtime, including preferences from v0.2. Keep unresolved cards visible, allow a bounded retry for transient errors, and make Shorts filtering work offline. Move cache ownership to the background with per-entry storage or serialized writes. Use a fresh namespace so old fallback values expire independently of Jev decisions.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="jev" aria-labelledby="jev-title">
+        <h2 id="jev-title">Jev and batching</h2>
+        <p>Jev accepts one shared <code>state</code> and multiple named questions in a single <code>POST /v1/systemone</code>. Each named Noul answer contains a probability of “yes.” Put titles in structured state under short IDs and have each question explicitly refer to its title’s ID. Question keys join requests to answers. The model sees the title reference through the instructions. The trial determines whether nearby titles affect the decisions. <a href="https://docs.typesafe.ai/api/system-one">System One API</a> · <a href="https://docs.typesafe.ai/primitives/noul">Noul</a></p>
+        <p class="flow">YouTube cards → background batch and local cache → Worker → Jev → decisions matched by ID</p>
+        <div class="sample">
+          <div>
+            <h3>Proposed extension request</h3>
+            <pre><code>POST /v1/classify
+{
+  "items": [
+    { "id": "t1", "title": "An easy guide to pruning roses" }
+  ]
+}</code></pre>
+          </div>
+          <div>
+            <h3>Proposed extension response</h3>
+            <pre><code>{
+  "policyVersion": "jev-negativity-v1",
+  "results": [
+    { "id": "t1", "status": "ok", "negative": false }
+  ]
+}</code></pre>
+          </div>
+        </div>
+        <ul>
+          <li><strong>Test up to 16 titles per pilot request.</strong> Enable automatic filtering only after the rubric passes the public-title quality gate. Flush after about 100 ms or when full. Deduplicate misses by trimmed title. On the Worker, validate unique IDs, titles, maximum item count and total body size before inference. Send only titles and temporary IDs upstream. Limit concurrent dispatches and use capped backoff and jitter for <code>429</code> and transient overload, honoring <code>Retry-After</code> when present. Treat invalid or missing answers as per-item <code>unavailable</code> and leave those cards visible. Enforce a total deadline and a single retry budget across layers. <a href="https://docs.typesafe.ai/api/errors">TypeSafe request rules</a></li>
+          <li><strong>Set a written classification rubric.</strong> Start with clear hostility, insults, conflict bait, and alarmist framing. Include neutral reporting, education, satire, and ambiguous wording in the label set to define when a card should stay visible. Tune a conservative Noul threshold. Version the model, rubric, and threshold together, and cache only successful decisions with a bounded TTL.</li>
+          <li><strong>Run a paired evaluation.</strong> Label about 150–200 representative public or synthetic titles, including multilingual, duplicate, ambiguous, and instruction-like examples. Keep a held-out set. Compare size 1 against 4, 8, and 16 on the same pinned model and rubric. Shuffle neighbors and repeat borderline cases. Record false positives, recall, changed decisions, mapping failures, p95 latency, <code>429</code>s, and input tokens per title. TypeSafe’s published batching example asks multiple questions about one document. This trial measures decisions across distinct titles. <a href="https://docs.typesafe.ai/cookbooks/parallel_questions">TypeSafe batching example</a> · <a href="https://docs.typesafe.ai/model-jaggedness">Model limitations</a></li>
+          <li><strong>Start with measurable release gates.</strong> Proposed gates are zero wrong-ID results, at least 90% precision on flagged titles, an increase in false-positive rate of at most two percentage points, and a drop in recall of at most two points from the single-title baseline. Review actual error counts and the worst changes before promotion. Pick the largest passing batch that meaningfully reduces upstream calls within the latency budget. If cross-title quality drops and single-title precision passes, keep one request per browser batch and pace smaller Jev calls behind it. When every size falls short of the precision target, continue evaluating with cards visible.</li>
+        </ul>
+        <p class="notice">Use the TypeSafe quickstart with Node 22 or newer and <code>@typesafe-ai/sdk</code> for the local trial. Begin with <code>jev-1.14.0</code> if the account exposes it. TypeSafe’s Codex skill can be installed project-locally when integration starts. <a href="https://docs.typesafe.ai/introduction/quickstart">Quickstart</a> · <a href="https://docs.typesafe.ai/sdk/javascript">SDK</a> · <a href="https://docs.typesafe.ai/agent-skill">Agent skill</a></p>
+      </section>
+
+      <section id="hosting" aria-labelledby="hosting-title">
+        <h2 id="hosting-title">Hosting and cost</h2>
+        <p>A small TypeScript Worker is the recommended pilot host. Standard <code>fetch</code> keeps the server path small and avoids depending on Node SDK compatibility in the Worker. TypeSafe’s organization limits count both requests and tokens per second. At the listed $0.042 per million input tokens, 10 million input tokens would cost about $0.42 in Jev inference. Check usage and limits in the account console after the trial. <a href="https://docs.typesafe.ai/models">Jev model pricing and limits</a></p>
+        <div class="host-table">
+          <table aria-label="Hosting options and trade-offs">
+            <thead><tr><th scope="col">Host</th><th scope="col">Fit and trade-off</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Cloudflare Workers Free</th><td><strong>First choice for the pilot.</strong> Free compute allows up to 100,000 requests per day and 10 ms CPU per request. Start with browser storage. Add Workers KV only if repeated titles across installs justify it. KV Free has 1,000 writes per day. <a href="https://developers.cloudflare.com/workers/platform/limits/">Workers limits</a> · <a href="https://developers.cloudflare.com/kv/platform/pricing/">KV pricing</a></td></tr>
+              <tr><th scope="row">Render Docker</th><td>Good if keeping Axum is the priority. Free web services sleep after 15 minutes idle and can take about a minute to wake. Always-on starts at $7 per month. For the Rust port, make Redis optional or provision a private compatible service explicitly. <a href="https://render.com/docs/free">Free plan</a> · <a href="https://render.com/hosting/docker">Docker pricing</a></td></tr>
+              <tr><th scope="row">Oracle Cloud Always Free</th><td>A VM option for running the Rust container and Redis with private networking. It adds OS patching, TLS, and monitoring. Oracle can reclaim idle free instances. <a href="https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm">Always Free resources</a></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="notice">Keep <code>TYPESAFE_API_KEY</code> in a server secret. Use revocable credentials for the private pilot, enforce batch limits and an upstream usage cap, and log aggregate counts and latency without raw titles. Cloudflare’s per-location rate limiter can absorb bursts. A hard global cap needs provider enforcement or shared state. Before store release, document the title data sent to the backend and TypeSafe, verify handling and retention, and scope the manifest host permission to the new API host. <a href="https://developers.cloudflare.com/workers/configuration/secrets/">Worker secrets</a> · <a href="https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/">Rate limiting</a> · <a href="https://docs.typesafe.ai/legal">TypeSafe policies</a> · <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Chrome Web Store privacy guidance</a></p>
+      </section>
+
+      <section id="milestones" aria-labelledby="milestones-title">
+        <h2 id="milestones-title">Milestones</h2>
+        <ol class="steps">
+          <li><h3>Recover the extension with a local mock</h3><p>Build and load unpacked in a test profile. Capture DOM fixtures, then fix discovery, navigation, and filter state. Use mocked delayed and partial responses.</p><p class="gate">Done when home and watch work on first load, scroll, category switches, and back navigation. Popup settings apply immediately and an offline backend leaves regular cards usable.</p></li>
+          <li><h3>Evaluate Jev and settle the batch size</h3><p>Get an account key for the local trial, write and label the rubric, and run single-title and small-batch comparisons on the same fixtures. Choose the model, threshold, and batch size from the results.</p><p class="gate">Done when the held-out comparison meets the quality gates, or the service uses the paced single-title fallback with a documented call budget.</p></li>
+          <li><h3>Wire the typed API and launch a private pilot</h3><p>Add the Worker, versioned API, browser cache, timeout policy, and request metrics. Verify contract handling for missing results, duplicate titles, <code>429</code>s, and service-worker restarts. Test an unpacked build against the hosted endpoint.</p><p class="gate">Done when real titles flow end to end, both cache hits and request counts match expectations, and a provider outage leaves the feed usable.</p></li>
+          <li><h3>Prepare the Chrome Web Store update</h3><p>Record the pilot’s usage, score quality, and failure rate. Verify existing settings on upgrade, update the host permission and disclosures, and prepare a rollback to a known-good hosted version or a configuration that temporarily disables negativity filtering. Installed v0.2 builds keep using the old URL until updated.</p><p class="gate">Done when the owner can reproduce the build, run the smoke test, and redeploy or disable classification from a short runbook.</p></li>
+        </ol>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

@@ -5,8 +5,11 @@
   "main": "popup.js",
   "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "vite build"
+    "test": "npm run build:mock && node --test",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "build:mock": "vite build --mode mock",
+    "eval:jev": "node --env-file-if-exists=.env.local --experimental-strip-types eval/jev.ts"
   },
   "keywords": [
     "youtube",
@@ -20,6 +23,11 @@
     "webextension-polyfill": "^0.12.0"
   },
   "devDependencies": {
+    "@types/chrome": "^0.3.9",
+    "@types/node": "^22.20.7",
+    "@typesafe-ai/sdk": "^0.7.0",
+    "jsdom": "^27.4.0",
+    "typescript": "~5.9",
     "vite": "^6.0.3",
     "vite-plugin-web-extension": "^4.3.1"
   }

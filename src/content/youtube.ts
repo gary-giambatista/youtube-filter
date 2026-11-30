@@ -1,0 +1,60 @@
+const HOME = 'ytd-browse[page-subtype="home"]';
+const WATCH = "ytd-watch-flexy";
+export const SURFACES = `${HOME}, ${WATCH}, ytd-rich-grid-renderer, #related, ytd-watch-next-secondary-results-renderer`;
+
+export const CARDS = "ytd-rich-item-renderer, ytd-compact-video-renderer, yt-lockup-view-model";
+const EXCLUDED = "ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, yt-promoted-card, ytd-radio-renderer, ytd-playlist-renderer";
+const SHORTS = "ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, yt-shorts-lockup-view-model, ytd-reel-item-renderer";
+const SHORTS_LINKS = 'a[href^="/shorts/"], a[href^="https://www.youtube.com/shorts/"]';
+const WATCH_LINKS = 'a[href^="/watch?"], a[href^="https://www.youtube.com/watch?"]';
+const SHELVES = "ytd-reel-shelf-renderer, ytd-rich-shelf-renderer, grid-shelf-view-model, yt-grid-shelf-view-model";
+export const FEED_ELEMENTS = `${CARDS}, ${SHELVES}, ${SHORTS}, ${SHORTS_LINKS}`;
+
+export type Video = { id: string; title: string };
+
+export function isRecommendationRoute(path: string) {
+	return path === "/" || path === "/watch";
+}
+
+export function findFeed(path: string) {
+	const selectors = path === "/" ? [`${HOME} ytd-rich-grid-renderer`, HOME]
+		: path === "/watch" ? [
+			`${WATCH} #related`,
+			`${WATCH} ytd-watch-next-secondary-results-renderer`,
+			`${WATCH} #secondary ytd-item-section-renderer:has(ytd-compact-video-renderer)`,
+		]
+		: [];
+	for (const selector of selectors) {
+		const visible = Array.from(document.querySelectorAll(selector)).find((element) => !element.closest("[hidden]"));
+		if (visible) return visible;
+	}
+}
+
+export function findShorts(feed: Element): Set<Element> {
+	const elements = new Set<Element>();
+	for (const shelf of feed.querySelectorAll(SHELVES)) {
+		if (shelf.matches("ytd-reel-shelf-renderer") || (shelf.querySelector(`${SHORTS}, ${SHORTS_LINKS}`) && !shelf.querySelector(WATCH_LINKS))) {
+			elements.add(shelf);
+		}
+	}
+	for (const short of feed.querySelectorAll(`${SHORTS}, ${SHORTS_LINKS}`)) {
+		const card = short.closest(CARDS);
+		const target = card && !card.querySelector(WATCH_LINKS) ? card : short.closest(SHORTS) ?? short;
+		if (feed.contains(target)) elements.add(target);
+	}
+	return elements;
+}
+
+export function extractVideo(card: Element): Video | undefined {
+	if (card.closest(`${EXCLUDED}, [hidden]`) || card.querySelector("yt-promoted-card") || card.matches(SHORTS)) return;
+	const titleNode = card.querySelector('[id="video-title"], a[id="video-title-link"], h3 a');
+	const link = titleNode?.closest<HTMLAnchorElement>("a[href]") ?? card.querySelector<HTMLAnchorElement>(WATCH_LINKS);
+	if (!titleNode || !link || !URL.canParse(link.href)) return;
+
+	const url = new URL(link.href);
+	const id = url.searchParams.get("v");
+	if (url.origin !== "https://www.youtube.com" || url.pathname !== "/watch" || !id || !/^[\w-]{11}$/.test(id)) return;
+
+	const title = titleNode.getAttribute("title")?.trim() || titleNode.textContent?.trim();
+	if (title && title.length <= 500) return { id, title };
+}
