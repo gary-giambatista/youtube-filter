@@ -12,7 +12,7 @@ export type PilotRow = {
 	score?: { negativity: number; context: number };
 };
 
-export type PilotResponse = { rows: PilotRow[] } | { error: "token" | "unavailable" };
+export type PilotResponse = { rows: PilotRow[]; cachedCount: number } | { error: "token" | "unavailable" };
 
 export function isPilotToken(value: unknown): value is string {
 	return typeof value === "string" && /^[!-~]{1,256}$/.test(value);

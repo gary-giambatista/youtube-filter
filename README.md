@@ -45,7 +45,11 @@ The Worker accepts `POST /v1/score` with a JSON `items` array of up to 16 `{ id,
 3. Run `npm run build:pilot`. In a Chrome test profile, load `dist-pilot/` as an unpacked extension and refresh a YouTube home or watch tab.
 4. Open the scoring popup, enter the **pilot token**, and click **Score recommendations**. The popup displays both scores and keeps videos visible while scoring. The Shorts setting works independently.
 
-Scoring sends at most 16 deduplicated titles with temporary request IDs to the local Worker and TypeSafe. The pilot token stays in extension session storage. Scoring displays the current results and stores a session-only title fingerprint to protect blind review. The other extension builds have no loopback host permission.
+Scoring sends at most 16 deduplicated titles with temporary request IDs to the local Worker and TypeSafe. The pilot reuses successful score pairs for up to five minutes, across popup openings and extension worker restarts. The cache keeps up to 256 score pairs indexed by title fingerprints and scoped to the pilot token, model, and rubric. Only uncached titles go to the Worker. The popup shows the cached count, and missing scores can be requested again on the next click. The cache and pilot token are cleared at the end of the Chrome extension session. The other extension builds have no loopback host permission.
+
+Scoring also records a session-only fingerprint for every title whose score is shown, including a score served from the cache, to protect blind review.
+
+An all-cache request uses the existing scores locally. Token revocation takes effect on the next Worker request or when the cached scores expire.
 
 ### Label a holdout sample
 

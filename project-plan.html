@@ -196,6 +196,7 @@
             <p>The pilot also supports blind review. Testers can capture recommendations, label titles Keep or Flag locally, and export an independent holdout sample as JSON. The export excludes unlabeled titles and titles whose scores were shown earlier in the same browser session. The benchmark accepts the exported JSON directly.</p>
             <p>The combined holdout command checks exports locally, counts matching labels once, and lists disputed titles with source references. Its live run excludes those disputes and compares a single-title baseline with two shuffled 16-title passes at fixed cutoffs. The report shows which quality gates each pass met.</p>
             <p>A rerun on the 64 previously reviewed public titles cleared the numerical gates at a negativity cutoff of 0.89 and context cutoff of 0.60. The size-16 passes caught seven and six of the eight flagged titles with zero false hides in both. The single-title pass caught five, also with zero false hides. This sample was already used during development. The release gate still needs fresh blind labels.</p>
+            <p>The scoring pilot reuses complete score pairs for five minutes in Chrome session storage. The popup reports cache hits and sends only uncached titles. Missing answers stay eligible for the next scoring request. An outage leaves previously cached scores available and all videos visible.</p>
             <p class="refs"><a href="worker/index.ts">Scoring Worker</a> <a href="README.md">Local verification commands</a></p>
           </div>
         </div>

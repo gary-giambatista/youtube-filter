@@ -80,12 +80,20 @@ function setup(t, workerFetch, titleCount, route = "/") {
 		remove: async (key) => { delete sessionValues[key]; },
 	};
 	const contentPort = createMessagePort();
-	const backgroundPort = createMessagePort();
-	runInNewContext(backgroundScript, {
-		chrome: { runtime: { id: extensionId, getURL, onMessage: backgroundPort.onMessage }, storage: { session } },
-		fetch: workerFetch,
-		AbortSignal,
-	});
+	let backgroundPort;
+	let clockOffset = 0;
+	function restartBackground() {
+		backgroundPort = createMessagePort();
+		runInNewContext(backgroundScript, {
+			chrome: { runtime: { id: extensionId, getURL, onMessage: backgroundPort.onMessage }, storage: { session } },
+			fetch: workerFetch,
+			AbortSignal,
+			TextEncoder,
+			crypto: webcrypto,
+			Date: { now: () => Date.now() + clockOffset },
+		});
+	}
+	restartBackground();
 	page.window.chrome = {
 		runtime: { id: extensionId, getURL, onMessage: contentPort.onMessage, sendMessage: (message) => backgroundPort.send(message, { id: extensionId, url }) },
 		storage,
@@ -111,7 +119,8 @@ function setup(t, workerFetch, titleCount, route = "/") {
 		return window.document;
 	}
 	page.window.eval(contentScript);
-	return { page: page.window, popup: openPopup(), openPopup, contentPort, backgroundPort, session };
+	return { page: page.window, popup: openPopup(), openPopup, contentPort, backgroundPort, session, restartBackground,
+		advanceClock: (ms) => { clockOffset += ms; } };
 }
 
 async function waitFor(predicate) {
@@ -155,7 +164,7 @@ test("the pilot scores at most 16 titles after an explicit click and keeps the c
 	assert.equal(calls, 0);
 	const webSender = { id: extensionId, url: "https://www.youtube.com/" };
 	assert.equal(await contentPort.send(PILOT_COLLECT, webSender), undefined);
-	assert.equal(await backgroundPort.send({ type: PILOT_SCORE, titles: ["Untrusted"] }, webSender), undefined);
+	assert.equal(await backgroundPort.send({ type: PILOT_SCORE, titles: ["Untrusted"], token }, webSender), undefined);
 	await score(popup, token);
 	assert.equal(calls, 1);
 	assert.equal((await session.get())[PILOT_TOKEN_KEY], token);
@@ -174,6 +183,84 @@ test("the pilot skips unsupported YouTube pages without making a request", async
 	const { popup } = setup(t, () => assert.fail("Unsupported pages must never send titles"), 2, "/results?search_query=example");
 	await score(popup, "test-pilot-token");
 	assert.match(popup.querySelector("#pilot-status").textContent, /No recommendations found/);
+});
+
+test("pilot cache survives a worker restart, fetches only missing scores, and expires", async (t) => {
+	const token = "cache-test-token";
+	const requests = [];
+	const { popup, openPopup, restartBackground, advanceClock, session } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: items.map(({ id, title }) =>
+			requests.length === 1 && title === "Pilot title 1" ? { id, status: "unavailable" }
+				: { id, status: "ok", negativeProbability: 0.92, contextProbability: 0.18 }) });
+	}, 2);
+	await score(popup, token);
+	assert.match(popup.querySelector("#pilot-status").textContent, /Scored 1 of 2/);
+
+	restartBackground();
+	const reopened = openPopup();
+	await score(reopened, token);
+	assert.match(reopened.querySelector("#pilot-status").textContent, /Scored 2 of 2 recommendations \(1 cached\)/);
+	assert.deepEqual(requests, [["Pilot title 0", "Pilot title 1"], ["Pilot title 1"]]);
+	await score(reopened, token);
+	assert.match(reopened.querySelector("#pilot-status").textContent, /2 cached/);
+	assert.equal(requests.length, 2);
+
+	const cache = (await session.get()).pilotScoreCacheV1;
+	assert.doesNotMatch(JSON.stringify(cache), /Pilot title|cache-test-token/);
+	advanceClock(5 * 60_000 + 1);
+	await score(reopened, token);
+	assert.deepEqual(requests.at(-1), ["Pilot title 0", "Pilot title 1"]);
+	assert.equal(requests.length, 3);
+	assert.doesNotMatch(reopened.querySelector("#pilot-status").textContent, /cached/);
+});
+
+test("pilot cache preserves hits during an outage and clears them after token rejection", async (t) => {
+	const token = "first-pilot-token";
+	let status = 200;
+	const requests = [];
+	const { popup } = setup(t, async (_url, { headers, body }) => {
+		const { items } = JSON.parse(body);
+		requests.push({ auth: headers.Authorization, titles: items.map(({ title }) => title) });
+		if (status !== 200) return new Response(null, { status });
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: [
+			{ id: "t1", status: "ok", negativeProbability: 0.60, contextProbability: 0.30 },
+		] });
+	}, 2);
+	await score(popup, token);
+	status = 503;
+	await score(popup, token);
+	assert.deepEqual(requests.at(-1).titles, ["Pilot title 1"]);
+	assert.match(popup.querySelector("#pilot-status").textContent, /Scored 1 of 2 recommendations \(1 cached\)/);
+	assert.match(popup.querySelector("#pilot-results").textContent, /Pilot title 1Score unavailable/);
+
+	status = 401;
+	await score(popup, "different-pilot-token");
+	assert.deepEqual(requests.at(-1), { auth: "Bearer different-pilot-token", titles: ["Pilot title 0", "Pilot title 1"] });
+	assert.match(popup.querySelector("#pilot-status").textContent, /rejected this pilot token/);
+
+	await score(popup, token);
+	assert.deepEqual(requests.at(-1).titles, ["Pilot title 1"]);
+	assert.match(popup.querySelector("#pilot-status").textContent, /rejected this pilot token/);
+	await score(popup, token);
+	assert.deepEqual(requests.at(-1).titles, ["Pilot title 0", "Pilot title 1"]);
+});
+
+test("concurrent pilot requests keep a bounded cache without dropping score writes", async (t) => {
+	const { backgroundPort, session } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: items.map(({ id }) =>
+			({ id, status: "ok", negativeProbability: 0.60, contextProbability: 0.30 })) });
+	}, 0);
+	const sendBatch = (batch) => backgroundPort.send({
+		type: PILOT_SCORE,
+		token: "concurrent-pilot-token",
+		titles: Array.from({ length: 16 }, (_, index) => `Batch ${batch}, title ${index}`),
+	}, popupSender);
+	const results = await Promise.all(Array.from({ length: 17 }, (_, batch) => sendBatch(batch)));
+	assert.ok(results.every(({ rows }) => rows.length === 16 && rows.every(({ score }) => score)));
+	assert.equal(Object.keys((await session.get()).pilotScoreCacheV1.entries).length, 256);
 });
 
 test("blind review saves labels across popup openings and exports benchmark-ready JSON without network access", async (t) => {
@@ -247,7 +334,7 @@ test("the pilot popup reaches the local Workers runtime and live Jev", { skip: p
 	t.after(() => harness.close());
 	await harness.listen();
 	let calls = 0;
-	const { page, popup } = setup(t, (url, init) => {
+	const { page, popup, openPopup, restartBackground } = setup(t, (url, init) => {
 		calls++;
 		assert.equal(url, PILOT_SCORE_URL);
 		return harness.getWorker().fetch(url, init);
@@ -256,6 +343,11 @@ test("the pilot popup reaches the local Workers runtime and live Jev", { skip: p
 	assert.equal(calls, 1);
 	assert.equal(popup.querySelector("#pilot-status").textContent, "Scored 3 of 3 recommendations.");
 	assert.match(popup.querySelector("#pilot-results").textContent, /Negativity.*Ordinary context/);
+	restartBackground();
+	const reopened = openPopup();
+	await score(reopened, token);
+	assert.equal(calls, 1);
+	assert.equal(reopened.querySelector("#pilot-status").textContent, "Scored 3 of 3 recommendations (3 cached).");
 	assert.match(await read(manifest.background.service_worker), new RegExp(JEV_CONTEXT_RUBRIC));
 	assert.equal(page.document.querySelectorAll('[class*="yt-neg-filter-on"]').length, 0);
 });

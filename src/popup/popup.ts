@@ -57,7 +57,7 @@ async function initializePilot() {
 			}
 			await chrome.storage.session.set({ [PILOT_TOKEN_KEY]: token });
 			status.textContent = `Scoring ${titles.length} recommendation${titles.length === 1 ? "" : "s"}…`;
-			const response: PilotResponse | undefined = await chrome.runtime.sendMessage({ type: PILOT_SCORE, titles });
+			const response: PilotResponse | undefined = await chrome.runtime.sendMessage({ type: PILOT_SCORE, titles, token });
 			if (!response || "error" in response) {
 				status.textContent = response?.error === "token" ? "The local Worker rejected this pilot token."
 					: "Scoring unavailable. Check the local Worker and try again.";
@@ -66,7 +66,8 @@ async function initializePilot() {
 			await rememberScoredTitles(response.rows.filter((row) => row.score).map(({ title }) => title));
 			await refreshReview?.();
 			const scored = response.rows.filter((row) => row.score).length;
-			status.textContent = `Scored ${scored} of ${response.rows.length} recommendations.`;
+			const cacheNote = response.cachedCount ? ` (${response.cachedCount} cached)` : "";
+			status.textContent = `Scored ${scored} of ${response.rows.length} recommendations${cacheNote}.`;
 			for (const { title, score } of response.rows) {
 				const row = document.createElement("li");
 				const details = document.createElement("small");
