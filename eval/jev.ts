@@ -5,12 +5,12 @@ import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { buildJevRequest, JEV_CONTEXT_SUFFIX, JEV_MODEL as MODEL, JEV_RUBRICS, readJevProbability, type JevRubricVersion } from "../src/shared/jev.ts";
-import { readHoldout } from "../src/shared/holdout.ts";
+import { readHoldout, type HoldoutItem } from "../src/shared/holdout.ts";
 
 export { MODEL };
 const SIZES = [1, 4, 8, 16];
-const MIN_INTERVAL_MS = 300;
-const DEFAULT_CONTEXT_LIMIT = 0.6;
+export const MIN_INTERVAL_MS = 300;
+export const DEFAULT_CONTEXT_LIMIT = 0.6;
 
 type Example = { id: string; split: "calibration" | "holdout"; negative: boolean; title: string };
 
@@ -32,7 +32,11 @@ export function readExamples(input: string): Example[] {
 }
 
 export function readHoldoutExamples(input: string): Example[] {
-	return readHoldout(JSON.parse(input)).map(({ title, label }, index) => ({
+	return makeHoldoutExamples(readHoldout(JSON.parse(input)));
+}
+
+export function makeHoldoutExamples(items: readonly HoldoutItem[]): Example[] {
+	return items.map(({ title, label }, index) => ({
 		id: `t${String(index + 1).padStart(3, "0")}`,
 		split: "holdout",
 		negative: label === "flag",
@@ -149,12 +153,17 @@ export function summarize(examples: Example[], measurement: Measurement, thresho
 	return { ...stats, ...(contextScores && { contextLimit }), accuracy, truePositive, trueNegative, precision, recall, falsePositiveRate, missingIds, falsePositiveIds, falseNegativeIds, changedIds };
 }
 
-function meetsQualityGate(result: ReturnType<typeof summarize>, reference: ReturnType<typeof summarize>) {
-	return result.missingIds.length === 0 && result.unexpectedIds === 0
-		&& reference.missingIds.length === 0 && reference.unexpectedIds === 0
-		&& result.precision >= 0.9
-		&& result.falsePositiveRate <= reference.falsePositiveRate + 0.02
-		&& result.recall >= reference.recall - 0.02;
+export const QUALITY_GATE = { minimumPrecision: 0.9, maximumFalsePositiveIncrease: 0.02, maximumRecallDecrease: 0.02 } as const;
+
+export function checkQualityGate(result: ReturnType<typeof summarize>, reference: ReturnType<typeof summarize>) {
+	const checks = {
+		completeAnswers: result.missingIds.length === 0 && result.unexpectedIds === 0
+			&& reference.missingIds.length === 0 && reference.unexpectedIds === 0,
+		precision: result.precision >= QUALITY_GATE.minimumPrecision,
+		falsePositiveRate: result.falsePositiveRate <= reference.falsePositiveRate + QUALITY_GATE.maximumFalsePositiveIncrease,
+		recall: result.recall >= reference.recall - QUALITY_GATE.maximumRecallDecrease,
+	};
+	return { passed: Object.values(checks).every(Boolean), checks };
 }
 
 function compare(examples: Example[], measurements: Measurement[], threshold: number) {
@@ -162,7 +171,7 @@ function compare(examples: Example[], measurements: Measurement[], threshold: nu
 	const reference = summarize(examples, baseline, threshold);
 	const runs = measurements.map((measurement) => {
 		const result = summarize(examples, measurement, threshold, baseline);
-		return { ...result, passesQualityGate: meetsQualityGate(result, reference) };
+		return { ...result, passesQualityGate: checkQualityGate(result, reference).passed };
 	});
 	const passingSizes = SIZES.filter((size) => runs.filter((run) => run.batchSize === size).every((run) => run.passesQualityGate));
 	return { passingSizes, runs };

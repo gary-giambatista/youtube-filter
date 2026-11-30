@@ -58,3 +58,15 @@ npm run eval:jev -- holdout 0.89 /path/to/youfilter-holdout.json negativity-cont
 ```
 
 The benchmark sends the exported titles to TypeSafe when you run it. Keep the export local unless you choose to share the titles it contains.
+
+### Check the batch quality gates
+
+Use `eval:holdout` with one or more review exports. `--prepare` reports Keep and Flag counts, matching duplicate labels, disagreements, and the planned API call count locally. Matching labels count as one example. Disputed titles are listed with source item positions and left out of the benchmark.
+
+```sh
+npm run --silent eval:holdout -- --prepare ./first-review.json ./second-review.json
+mkdir -p output
+npm run --silent eval:holdout -- ./first-review.json ./second-review.json > output/pilot-holdout-report.json
+```
+
+The live command uses the pinned context rubric, the `0.89` negativity cutoff, and the `0.60` context cutoff. It compares single-title calls with two shuffled passes at 16 titles per request. The report shows each pass's precision, false-positive rate, recall, answer completeness, and benchmark case references. Both passes must meet the existing quality gates for `passed` to be true. Exit status `2` means the report was written and a gate failed. A release decision still needs fresh labels and review of the disagreements.
