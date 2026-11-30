@@ -3,5 +3,21 @@
   "main": "index.ts",
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
-  "preview_urls": false
+  "preview_urls": false,
+  "env": {
+    "pilot": {
+      "name": "youfilter-scoring-pilot",
+      "workers_dev": true,
+      "preview_urls": false,
+      "vars": { "HOSTED_PILOT": "1" },
+      "secrets": { "required": ["TYPESAFE_API_KEY", "YOUFILTER_PILOT_TOKEN"] },
+      "ratelimits": [
+        {
+          "name": "PILOT_RATE_LIMITER",
+          "namespace_id": "874627342",
+          "simple": { "limit": 12, "period": 60 }
+        }
+      ]
+    }
+  }
 }

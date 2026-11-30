@@ -45,7 +45,7 @@ The Worker accepts `POST /v1/score` with a JSON `items` array of up to 16 `{ id,
 3. Run `npm run build:pilot`. In a Chrome test profile, load `dist-pilot/` as an unpacked extension and refresh a YouTube home or watch tab.
 4. Open the scoring popup, enter the **pilot token**, and click **Score recommendations**. The popup displays both scores and keeps videos visible while scoring. The Shorts setting works independently.
 
-Scoring sends at most 16 deduplicated titles with temporary request IDs to the local Worker and TypeSafe. The pilot reuses successful score pairs for up to five minutes, across popup openings and extension worker restarts. The cache keeps up to 256 score pairs indexed by title fingerprints and scoped to the pilot token, model, and rubric. Only uncached titles go to the Worker. The popup shows the cached count, and missing scores can be requested again on the next click. The cache and pilot token are cleared at the end of the Chrome extension session. The other extension builds have no loopback host permission.
+Scoring sends at most 16 deduplicated titles with temporary request IDs to the Worker and TypeSafe. The pilot reuses successful score pairs for up to five minutes, across popup openings and extension worker restarts. The cache keeps up to 256 score pairs indexed by title fingerprints and scoped to the Worker endpoint, pilot token, model, and rubric. Only uncached titles go to the Worker. The popup shows the cached count, and missing scores can be requested again on the next click. The cache and pilot token are cleared at the end of the Chrome extension session.
 
 Scoring also records a session-only fingerprint for every title whose score is shown, including a score served from the cache, to protect blind review.
 
@@ -78,3 +78,22 @@ npm run --silent eval:holdout -- ./first-review.json ./second-review.json > outp
 ```
 
 The live command uses the pinned context rubric, the `0.89` negativity cutoff, and the `0.60` context cutoff. It compares single-title calls with two shuffled passes at 16 titles per request. The report shows each pass's precision, false-positive rate, recall, answer completeness, and benchmark case references. Both passes must meet the existing quality gates for `passed` to be true. Exit status `2` means the report was written and a gate failed. A release decision still needs fresh labels and review of the disagreements.
+
+## Hosted scoring pilot on Cloudflare Workers
+
+1. Run `npx wrangler login` and `npx wrangler whoami` in this repository. Select the account with the intended `workers.dev` subdomain.
+2. Create the ignored `.env.pilot.local` file with just two values, `TYPESAFE_API_KEY` and a separate `YOUFILTER_PILOT_TOKEN`. Generate the hosted token with `openssl rand -hex 32`. Wrangler uploads both as Worker secrets. Enter only the pilot token in the Chrome popup. [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+3. Run `npm run worker:build:hosted` to verify the deployment config, then run `npm run worker:deploy:hosted`. Use the HTTPS origin printed by Wrangler in the commands below. [Cloudflare workers.dev routing](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+4. Run the hosted smoke test and build the extension.
+
+   ```sh
+   export YOUFILTER_PILOT_ORIGIN="https://youfilter-scoring-pilot.YOUR-SUBDOMAIN.workers.dev"
+   npm run worker:smoke:hosted
+   npm run build:pilot:hosted
+   ```
+
+5. Load `dist-pilot-hosted/` in a Chrome test profile, refresh a YouTube home or watch tab, and enter the hosted pilot token. The manifest grants HTTPS access only to the configured host. Verify that the popup displays that host and the **Score recommendations** button returns scores. [Chrome extension host permissions](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)
+
+The Worker requires the pilot token and checks the rate limit before sending eligible batches to Jev. The initial threshold is 12 batches per minute in each Cloudflare location. Cloudflare's counters are approximate and each location has its own limit. The deployment profile leaves preview URLs disabled. [Cloudflare rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+
+To pause the pilot, disable its `workers.dev` route in Cloudflare. Keep the corresponding `workers_dev` setting disabled in Wrangler for any deployment during the pause. Rotate the pilot token by updating the dedicated secrets file and redeploying. [Manage workers.dev access](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)

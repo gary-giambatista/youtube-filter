@@ -1,14 +1,20 @@
 import { buildJevRequest, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
-import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
+import { isPilotToken, PILOT_BATCH_SIZE, PILOT_SCORE_PATH } from "../src/shared/pilot.ts";
 import { readCount } from "../src/shared/pilotMetrics.ts";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
 const MAX_BODY_BYTES = 16_384;
 const PROVIDER_URL = "https://api.typesafe.ai/v1/systemone";
+const PILOT_LIMIT_SECONDS = "60";
 const jsonHeaders = { "Cache-Control": "no-store" };
 
 type Item = { id: string; title: string };
-type Env = { TYPESAFE_API_KEY?: string; YOUFILTER_PILOT_TOKEN?: string };
+type Env = {
+	TYPESAFE_API_KEY?: string;
+	YOUFILTER_PILOT_TOKEN?: string;
+	HOSTED_PILOT?: string;
+	PILOT_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+};
 
 function respond(data: object, status = 200, extraHeaders?: Record<string, string>) {
 	return Response.json(data, { status, headers: { ...jsonHeaders, ...extraHeaders } });
@@ -77,10 +83,14 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 	return {
 		async fetch(request: Request, env: Env) {
 			const { pathname } = new URL(request.url);
-			if (pathname !== "/v1/score") return respond({ error: "not_found" }, 404);
+			if (pathname !== PILOT_SCORE_PATH) return respond({ error: "not_found" }, 404);
 			if (request.method !== "POST") return respond({ error: "method_not_allowed" }, 405, { Allow: "POST" });
-			if (!env.YOUFILTER_PILOT_TOKEN || !env.TYPESAFE_API_KEY) return respond({ error: "unavailable" }, 503);
-			if (!await authorized(request.headers.get("authorization"), env.YOUFILTER_PILOT_TOKEN)) return respond({ error: "unauthorized" }, 401);
+			const token = env.YOUFILTER_PILOT_TOKEN;
+			if (!isPilotToken(token) || !env.TYPESAFE_API_KEY) return respond({ error: "unavailable" }, 503);
+			if (env.HOSTED_PILOT === "1" && (!env.PILOT_RATE_LIMITER || token.length < 32)) {
+				return respond({ error: "unavailable" }, 503);
+			}
+			if (!await authorized(request.headers.get("authorization"), token)) return respond({ error: "unauthorized" }, 401);
 			if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
 				return respond({ error: "expected_json" }, 415);
 			}
@@ -94,6 +104,15 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 				return respond({ error: "invalid_request" }, 400);
 			}
 			if (!items) return respond({ error: "invalid_request" }, 400);
+
+			if (env.PILOT_RATE_LIMITER) {
+				try {
+					const { success } = await env.PILOT_RATE_LIMITER.limit({ key: "youfilter-scoring-pilot" });
+					if (!success) return respond({ error: "rate_limited" }, 429, { "Retry-After": PILOT_LIMIT_SECONDS });
+				} catch {
+					return respond({ error: "unavailable" }, 503);
+				}
+			}
 
 			const uniqueTitles = new Map<string, Item>();
 			for (const item of items) {

@@ -1,27 +1,40 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes, webcrypto } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
-import { PILOT_COLLECT, PILOT_SCORE, PILOT_SCORE_URL, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
+import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_COLLECT, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
 import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
 import { createWorker } from "../worker/index.ts";
 
-const build = new URL("../dist-pilot/", import.meta.url);
-const read = (path) => readFile(new URL(path, build), "utf8");
-const manifest = JSON.parse(await read("manifest.json"));
-const popupHtml = await read(manifest.action.default_popup);
-const popupPath = popupHtml.match(/<script\b[^>]*\bsrc="\/([^"]+)"/)?.[1];
-assert.ok(popupPath);
-const [popupScript, contentScript, backgroundScript] = await Promise.all([
-	read(popupPath),
-	read(manifest.content_scripts.find(({ js }) => js).js[0]),
-	read(manifest.background.service_worker),
-]);
+const root = new URL("../", import.meta.url);
+const PILOT_SCORE_URL = LOCAL_PILOT_ORIGIN + PILOT_SCORE_PATH;
+
+async function readBuild(dir) {
+	const read = (path) => readFile(join(dir, path), "utf8");
+	const manifest = JSON.parse(await read("manifest.json"));
+	const popupHtml = await read(manifest.action.default_popup);
+	const popupPath = popupHtml.match(/<script\b[^>]*\bsrc="\/([^"]+)"/)?.[1];
+	assert.ok(popupPath);
+	const [popupScript, contentScript, backgroundScript] = await Promise.all([
+		read(popupPath),
+		read(manifest.content_scripts.find(({ js }) => js).js[0]),
+		read(manifest.background.service_worker),
+	]);
+	return { manifest, popupHtml, popupScript, contentScript, backgroundScript };
+}
+
+const localBuild = await readBuild(fileURLToPath(new URL("dist-pilot/", root)));
+const { manifest } = localBuild;
 
 const extensionId = "abcdefghijklmnopabcdefghijklmnop";
 const getURL = (path) => `chrome-extension://${extensionId}/${path}`;
@@ -42,7 +55,8 @@ function createMessagePort() {
 	};
 }
 
-function setup(t, workerFetch, titleCount, route = "/") {
+function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
+	const { popupHtml, popupScript, contentScript, backgroundScript } = build;
 	const watch = route.startsWith("/watch?");
 	const cards = Array.from({ length: titleCount }, (_, index) => {
 		const link = `<a href="/watch?v=${String(index).padStart(11, "0")}">Pilot title ${index}</a>`;
@@ -185,6 +199,46 @@ test("the pilot skips unsupported YouTube pages without making a request", async
 	const { popup } = setup(t, () => assert.fail("Unsupported pages must never send titles"), 2, "/results?search_query=example");
 	await score(popup, "test-pilot-token");
 	assert.match(popup.querySelector("#pilot-status").textContent, /No recommendations found/);
+});
+
+test("the hosted pilot build uses one validated HTTPS host and scores through that endpoint", async (t) => {
+	for (const origin of [undefined, "", "http://example.com", "https://*.example.com", "https://127.0.0.1",
+		"https://localhost", "https://a:b@example.com", "https://example.com:8443", "https://example.com/v1/score",
+		"https://example.com?token=1", "https://example.com#route"]) {
+		assert.throws(() => hostedPilotOrigin(origin), /YOUFILTER_PILOT_ORIGIN/);
+	}
+	const origin = "https://youfilter-fixture.example.com";
+	const temp = await mkdtemp(join(tmpdir(), "youfilter-hosted-test-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	await Promise.all([
+		...["src", "public", "manifest.json", "vite.config.js", "package.json"].map((path) =>
+			cp(new URL(path, root), join(temp, path), { recursive: true })),
+		symlink(fileURLToPath(new URL("node_modules", root)), join(temp, "node_modules"), "dir"),
+	]);
+	await promisify(execFile)(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--mode", "pilot-hosted"], {
+		cwd: temp,
+		env: { ...process.env, YOUFILTER_PILOT_ORIGIN: origin + "/" },
+		timeout: 30_000,
+	});
+	const build = await readBuild(join(temp, "dist-pilot-hosted"));
+	assert.deepEqual(build.manifest.host_permissions, [origin + "/*"]);
+	assert.match(build.manifest.name, /hosted scoring pilot/);
+	assert.doesNotMatch(build.backgroundScript, /127\.0\.0\.1/);
+	const token = "test-hosted-pilot-token";
+	let workerCalls = 0;
+	const { popup } = setup(t, async (url, init) => {
+		workerCalls++;
+		assert.equal(url, origin + PILOT_SCORE_PATH);
+		assert.equal(init.headers.Authorization, `Bearer ${token}`);
+		assert.equal(init.redirect, "error");
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: [
+			{ id: "t1", status: "ok", negativeProbability: 0.9, contextProbability: 0.3 },
+		] });
+	}, 1, "/", build);
+	await score(popup, token);
+	assert.equal(workerCalls, 1);
+	assert.equal(popup.querySelector("#pilot-destination").textContent, "youfilter-fixture.example.com");
+	assert.equal(popup.querySelector("#pilot-status").textContent, "Scored 1 of 1 recommendations.");
 });
 
 test("pilot cache survives a worker restart, fetches only missing scores, and expires", async (t) => {
@@ -389,6 +443,7 @@ test("the pilot popup reaches the local Workers runtime and live Jev", { skip: p
 	const { createTestHarness } = await import("wrangler");
 	const harness = createTestHarness({ workers: [{
 		configPath: "worker/wrangler.jsonc",
+		env: "pilot",
 		secrets: { TYPESAFE_API_KEY: key, YOUFILTER_PILOT_TOKEN: token },
 	}] });
 	t.after(() => harness.close());
@@ -415,6 +470,6 @@ test("the pilot popup reaches the local Workers runtime and live Jev", { skip: p
 	assert.equal(metrics.cacheHits, 3);
 	assert.equal(metrics.tokenReports, 1);
 	assert.ok(metrics.inputTokens > 0);
-	assert.match(await read(manifest.background.service_worker), new RegExp(JEV_CONTEXT_RUBRIC));
+	assert.match(localBuild.backgroundScript, new RegExp(JEV_CONTEXT_RUBRIC));
 	assert.equal(page.document.querySelectorAll('[class*="yt-neg-filter-on"]').length, 0);
 });

@@ -3,6 +3,7 @@ node_modules/
 dist/
 dist-mock/
 dist-pilot/
+dist-pilot-hosted/
 
 # Logs and system files
 npm-debug.log*

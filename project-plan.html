@@ -199,6 +199,7 @@
             <p>The scoring pilot reuses complete score pairs for five minutes in Chrome session storage. The popup reports cache hits and sends only uncached titles. Missing answers stay eligible for the next scoring request. An outage leaves previously cached scores available and all videos visible.</p>
             <p>When TypeSafe rate-limits or reports overload, the Worker passes along the wait time or defaults to three seconds. The extension remembers this pause across popup and service worker restarts. Scoring clicks during the pause can show cached scores. Sending uncached titles resumes on the next click after the pause.</p>
             <p>The pilot popup now shows session totals for titles checked, cache hits, batch requests, failures, cooldowns, request time, and reported Jev input tokens. These metrics stay in Chrome and contain only counts and durations. Usage coverage shows which share of Worker requests returned a token count.</p>
+            <p>The hosted pilot has a separate Cloudflare deployment profile and Chrome build. The build uses one configured HTTPS host. The Worker requires a private pilot token and checks a 12-batch-per-minute allowance per Cloudflare location before calling Jev. The hosted smoke test uses synthetic titles. Cloudflare account access and testing against the deployed URL are still open.</p>
             <p class="refs"><a href="worker/index.ts">Scoring Worker</a> <a href="README.md">Local verification commands</a></p>
           </div>
         </div>

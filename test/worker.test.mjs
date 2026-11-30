@@ -63,6 +63,39 @@ test("pilot rejects bad authorization and invalid batches before contacting the 
 	assert.equal(calls, 0);
 });
 
+test("hosted pilot checks its batch allowance after authentication and before Jev", async () => {
+	const sample = { id: "t1", title: "Example" };
+	const token = "long-hosted-pilot-credential-used-only-for-testing";
+	let limitChecks = 0;
+	const hosted = {
+		...env,
+		HOSTED_PILOT: "1",
+		YOUFILTER_PILOT_TOKEN: token,
+		PILOT_RATE_LIMITER: {
+			async limit({ key }) {
+				assert.equal(key, "youfilter-scoring-pilot");
+				return { success: ++limitChecks === 1 };
+			},
+		},
+	};
+	let requests = 0;
+	const worker = createWorker(async () => {
+		requests++;
+		return Response.json({ model: JEV_MODEL, answers: { t1: noul(0.9), t1_context: noul(0.2) } });
+	});
+	assert.equal((await worker.fetch(request([sample], token), { ...hosted, PILOT_RATE_LIMITER: undefined })).status, 503);
+	assert.equal((await worker.fetch(request([sample], "short"), { ...hosted, YOUFILTER_PILOT_TOKEN: "short" })).status, 503);
+	assert.equal((await worker.fetch(request([sample], "wrong"), hosted)).status, 401);
+	assert.equal((await worker.fetch(request([sample, sample], token), hosted)).status, 400);
+	assert.equal(limitChecks, 0);
+	assert.equal((await worker.fetch(request([sample], token), hosted)).status, 200);
+	const limited = await worker.fetch(request([sample], token), hosted);
+	assert.equal(limited.status, 429);
+	assert.equal(limited.headers.get("retry-after"), "60");
+	assert.equal(limitChecks, 2);
+	assert.equal(requests, 1);
+});
+
 test("pilot preserves provider cooldown without exposing the provider response", async () => {
 	const worker = createWorker(async () => new Response("provider-specific error", { status: 429, headers: { "Retry-After": "9" } }));
 	const response = await worker.fetch(request([{ id: "t1", title: "Example" }]), env);

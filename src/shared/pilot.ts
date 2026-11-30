@@ -1,7 +1,7 @@
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "./jev.ts";
 
-export const PILOT_HOST = "http://127.0.0.1";
-export const PILOT_SCORE_URL = `${PILOT_HOST}:8787/v1/score`;
+export const LOCAL_PILOT_ORIGIN = "http://127.0.0.1:8787";
+export const PILOT_SCORE_PATH = "/v1/score";
 export const PILOT_BATCH_SIZE = 16;
 export const PILOT_TOKEN_KEY = "youfilterPilotToken";
 export const PILOT_COLLECT = "youfilterPilotCollect";
@@ -13,6 +13,13 @@ export type PilotRow = {
 };
 
 export type PilotResponse = { rows: PilotRow[]; cachedCount: number; retryAt?: number } | { error: "token" | "unavailable" };
+
+export function hostedPilotOrigin(value: string | undefined) {
+	if (!value || !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/?$/i.test(value)) {
+		throw new Error("Set YOUFILTER_PILOT_ORIGIN to the HTTPS origin of the pilot Worker, without a path or port.");
+	}
+	return new URL(value).origin;
+}
 
 export function isPilotToken(value: unknown): value is string {
 	return typeof value === "string" && /^[!-~]{1,256}$/.test(value);

@@ -1,5 +1,5 @@
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../shared/jev";
-import { PILOT_SCORE_URL, type PilotRow } from "../shared/pilot";
+import type { PilotRow } from "../shared/pilot";
 
 const STORAGE_KEY = "pilotScoreCacheV1";
 const TTL_MS = 5 * 60_000;
@@ -36,8 +36,8 @@ function updateCache(scope: string, update: (entries: Cache["entries"]) => Cache
 	return pendingWrite;
 }
 
-export async function openPilotScoreCache(token: string, titles: string[]) {
-	const scope = await digest(JSON.stringify([PILOT_SCORE_URL, JEV_MODEL, JEV_CONTEXT_RUBRIC, token]));
+export async function openPilotScoreCache(scoreUrl: string, token: string, titles: string[]) {
+	const scope = await digest(JSON.stringify([scoreUrl, JEV_MODEL, JEV_CONTEXT_RUBRIC, token]));
 	const keys = new Map(await Promise.all(titles.map(async (title) => {
 		const key = await digest(JSON.stringify([scope, title]));
 		return [title, key] as const;

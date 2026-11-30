@@ -1,9 +1,10 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
-import { isPilotToken, PILOT_SCORE, PILOT_TOKEN_KEY, type PilotResponse } from "../shared/pilot";
+import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_SCORE, PILOT_TOKEN_KEY, type PilotResponse } from "../shared/pilot";
 import { refreshPilotMetrics } from "./pilotMetrics";
 import { collectPilotTitles, initializePilotReview, rememberScoredTitles } from "./pilotReview";
 
 declare const __YOUFILTER_PILOT__: boolean;
+declare const __YOUFILTER_PILOT_ORIGIN__: string;
 
 async function initialize() {
 	const stored: Record<string, unknown> = await chrome.storage.local.get(SETTINGS_KEY).catch(() => ({}));
@@ -26,11 +27,15 @@ async function initializePilot() {
 	const status = section?.querySelector("#pilot-status");
 	const list = section?.querySelector("#pilot-results");
 	const metrics = section?.querySelector("#pilot-metrics-values");
-	if (!section || !form || !tokenField || !button || !status || !list) return;
+	const destination = section?.querySelector("#pilot-destination");
+	if (!section || !form || !tokenField || !button || !status || !list || !destination) return;
 	for (const selector of ["#negativity-filter", "#custom-filters"]) {
 		const element = document.querySelector<HTMLElement>(selector);
 		if (element) element.hidden = true;
 	}
+	const local = __YOUFILTER_PILOT_ORIGIN__ === LOCAL_PILOT_ORIGIN;
+	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
+	const workerName = local ? "local Worker" : "hosted Worker";
 	section.hidden = false;
 	const refreshReview = initializePilotReview(section);
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
@@ -62,8 +67,8 @@ async function initializePilot() {
 			status.textContent = `Scoring ${titles.length} recommendation${titles.length === 1 ? "" : "s"}…`;
 			const response: PilotResponse | undefined = await chrome.runtime.sendMessage({ type: PILOT_SCORE, titles, token });
 			if (!response || "error" in response) {
-				status.textContent = response?.error === "token" ? "The local Worker rejected this pilot token."
-					: "Scoring unavailable. Check the local Worker and try again.";
+				status.textContent = response?.error === "token" ? `The ${workerName} rejected this pilot token.`
+					: `Scoring unavailable. Check the ${workerName} and try again.`;
 				return;
 			}
 			await rememberScoredTitles(response.rows.filter((row) => row.score).map(({ title }) => title));

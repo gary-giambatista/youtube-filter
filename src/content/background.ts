@@ -1,12 +1,14 @@
 import { isClassificationRequest, type Classification, type ClassificationResponse } from "../shared/classification";
-import { isPilotToken, PILOT_SCORE, PILOT_SCORE_URL, readPilotRows, readPilotTitles, type PilotResponse, type PilotRow } from "../shared/pilot";
+import { isPilotToken, PILOT_SCORE, PILOT_SCORE_PATH, readPilotRows, readPilotTitles, type PilotResponse, type PilotRow } from "../shared/pilot";
 import { EMPTY_PILOT_METRICS, PILOT_METRIC_KEYS, PILOT_METRICS_KEY, readCount, readPilotMetrics, type PilotMetrics } from "../shared/pilotMetrics";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../shared/retryAfter";
 import { openPilotScoreCache } from "./pilotScoreCache";
 
 declare const __YOUFILTER_MOCK__: boolean;
 declare const __YOUFILTER_PILOT__: boolean;
+declare const __YOUFILTER_PILOT_ORIGIN__: string;
 
+const PILOT_SCORE_URL = __YOUFILTER_PILOT_ORIGIN__ + PILOT_SCORE_PATH;
 const COOLDOWN_KEY = "pilotScoreCooldown";
 let pilotCooldown: Promise<number> | undefined;
 let pilotMetricsWrite = Promise.resolve();
@@ -70,7 +72,7 @@ async function scoreAndRecordPilotTitles(titles: string[], token: string): Promi
 }
 
 async function scorePilotTitles(titles: string[], token: string, metrics: PilotMetrics): Promise<PilotResponse> {
-	const cache = await openPilotScoreCache(token, titles);
+	const cache = await openPilotScoreCache(PILOT_SCORE_URL, token, titles);
 	const cachedCount = cache.scores.size;
 	const missing = titles.filter((title) => !cache.scores.has(title));
 	let retryAt: number | undefined;

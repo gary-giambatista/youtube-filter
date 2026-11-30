@@ -1,41 +1,53 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { createTestHarness } from "wrangler";
+import { hostedPilotOrigin, isPilotToken, PILOT_SCORE_PATH, readPilotRows } from "../src/shared/pilot.ts";
 
-const key = process.env.TYPESAFE_API_KEY;
-if (!key) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live Worker smoke test.");
-const token = randomBytes(32).toString("hex");
-const harness = createTestHarness({
-	workers: [{
-		configPath: "worker/wrangler.jsonc",
-		secrets: { TYPESAFE_API_KEY: key, YOUFILTER_PILOT_TOKEN: token },
-	}],
-});
-
-try {
-	await harness.listen();
-	const worker = harness.getWorker();
+async function smoke(fetchWorker, origin, token) {
 	const items = [
 		{ id: "t1", title: "A beginner’s guide to caring for orchids" },
 		{ id: "t2", title: "Those pathetic losers deserve to be mocked" },
 		{ id: "t3", title: "A beginner’s guide to caring for orchids" },
 		{ id: "t4", title: "My worst defeat in a chess tournament" },
 	];
-	const call = (credential) => worker.fetch("http://youfilter.local/v1/score", {
+	const call = (credential) => fetchWorker(origin + PILOT_SCORE_PATH, {
 		method: "POST",
 		headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" },
 		body: JSON.stringify({ items }),
+		redirect: "error",
+		signal: AbortSignal.timeout(10_000),
 	});
 	assert.equal((await call("invalid")).status, 401);
 	const response = await call(token);
 	assert.equal(response.status, 200);
-	const { results } = await response.json();
-	assert.deepEqual(results.map(({ id }) => id), items.map(({ id }) => id));
-	assert.ok(results.every((item) => item.status === "ok"
-		&& typeof item.negativeProbability === "number" && typeof item.contextProbability === "number"));
-	assert.equal(results[0].negativeProbability, results[2].negativeProbability);
-	assert.equal(results[0].contextProbability, results[2].contextProbability);
-	console.log("The local Worker rejected an invalid token and returned both Jev scores for all four IDs.");
-} finally {
-	await harness.close();
+	const payload = await response.json();
+	const rows = readPilotRows(payload, items);
+	assert.ok(rows?.every(({ score }) => score), "Expected both scores for all four IDs");
+	assert.deepEqual(payload.results.map(({ id }) => id), items.map(({ id }) => id));
+	assert.deepEqual(rows[0].score, rows[2].score);
+	console.log("The Worker rejected an invalid token and returned both Jev scores for all four IDs.");
+}
+
+if (process.argv.includes("--hosted")) {
+	const origin = hostedPilotOrigin(process.env.YOUFILTER_PILOT_ORIGIN);
+	const token = process.env.YOUFILTER_PILOT_TOKEN;
+	if (!isPilotToken(token) || token.length < 32) throw new Error("Set the hosted YOUFILTER_PILOT_TOKEN in .env.pilot.local.");
+	await smoke(fetch, origin, token);
+} else {
+	const key = process.env.TYPESAFE_API_KEY;
+	if (!key) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live Worker smoke test.");
+	const token = randomBytes(32).toString("hex");
+	const { createTestHarness } = await import("wrangler");
+	const harness = createTestHarness({
+		workers: [{
+			configPath: "worker/wrangler.jsonc",
+			secrets: { TYPESAFE_API_KEY: key, YOUFILTER_PILOT_TOKEN: token },
+		}],
+	});
+	try {
+		await harness.listen();
+		const worker = harness.getWorker();
+		await smoke((url, init) => worker.fetch(url, init), "http://youfilter.local", token);
+	} finally {
+		await harness.close();
+	}
 }

@@ -180,9 +180,9 @@
 
     <section id="pilot" hidden>
       <h2>Recommendation scoring</h2>
-      <p>Score up to 16 recommendation titles in the active YouTube tab. Clicking Score sends those titles to the local Worker and TypeSafe. Scoring keeps the videos visible.</p>
+      <p>Score up to 16 recommendation titles in the active YouTube tab. Uncached titles go to <span id="pilot-destination"></span> and TypeSafe. Videos stay visible.</p>
       <form>
-        <label for="pilot-token">Local pilot token</label>
+        <label for="pilot-token">Pilot token</label>
         <input type="password" id="pilot-token" autocomplete="off" maxlength="256" required>
         <button type="submit" disabled>Score recommendations</button>
       </form>
