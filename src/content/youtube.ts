@@ -58,3 +58,12 @@ export function extractVideo(card: Element): Video | undefined {
 	const title = titleNode.getAttribute("title")?.trim() || titleNode.textContent?.trim();
 	if (title && title.length <= 500) return { id, title };
 }
+
+export function* feedVideos(feed: Element) {
+	for (const element of feed.querySelectorAll(CARDS)) {
+		const parentCard = element.parentElement?.closest(CARDS);
+		if (parentCard && feed.contains(parentCard)) continue;
+		const video = extractVideo(element);
+		if (video) yield { element, video };
+	}
+}

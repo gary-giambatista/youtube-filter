@@ -101,6 +101,14 @@
       flex-direction: column;
       gap: 8px;
     }
+    body:has(#pilot:not([hidden])) { width: 320px; }
+    #pilot h2 { font-size: .95rem; }
+    #pilot p { font-size: .78rem; line-height: 1.4; }
+    #pilot label { display: block; font-size: .8rem; margin-bottom: .25rem; }
+    #pilot input { box-sizing: border-box; width: 100%; padding: .4rem; }
+    #pilot-results { margin: 0; padding-left: 1.25rem; max-height: 245px; overflow: auto; font-size: .8rem; }
+    #pilot-results li { padding: .35rem .25rem .35rem 0; overflow-wrap: anywhere; }
+    #pilot-results small { display: block; margin-top: .15rem; }
   </style>
   <script type="module" src="./popup.ts"></script>
 </head>
@@ -163,6 +171,19 @@
         <h2>Custom Filters coming soon</h2> 
         <input type="text" placeholder="Filter videos with..."/>
       </div>
+    </section>
+
+    <section id="pilot" hidden>
+      <h2>Recommendation scoring</h2>
+      <p>Score up to 16 recommendation titles in the active YouTube tab. Clicking Score sends those titles to the local Worker and TypeSafe. Scoring keeps the videos visible.</p>
+      <form>
+        <label for="pilot-token">Local pilot token</label>
+        <input type="password" id="pilot-token" autocomplete="off" maxlength="256" required>
+        <button type="submit" disabled>Score recommendations</button>
+      </form>
+      <p id="pilot-status" role="status"></p>
+      <ul id="pilot-results" aria-label="Recommendation scores"></ul>
+    </section>
 
     <hr></hr>
     <!-- Shorts Filter -->

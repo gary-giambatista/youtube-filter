@@ -1,6 +1,10 @@
 import { BATCH_SIZE, CLASSIFY, readDecision, type ClassificationRequest } from "../shared/classification";
+import { PILOT_BATCH_SIZE, PILOT_COLLECT } from "../shared/pilot";
 import { BLUR_LEVELS, readSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
-import { CARDS, extractVideo, FEED_ELEMENTS, findFeed, findShorts, isRecommendationRoute, SURFACES, type Video } from "./youtube";
+import { extractVideo, feedVideos, FEED_ELEMENTS, findFeed, findShorts, isRecommendationRoute, SURFACES, type Video } from "./youtube";
+
+declare const __YOUFILTER_MOCK__: boolean;
+declare const __YOUFILTER_PILOT__: boolean;
 
 const filterClasses = [...BLUR_LEVELS.map((level) => `yt-neg-filter-on-${level}`),
 	"yt-neg-filter-mouseover-show", "yt-neg-filter-mouseover-hide"];
@@ -49,11 +53,8 @@ function scan() {
 
 	const found = new Set<Element>();
 	const pending = new Set<string>();
-	for (const element of feed.querySelectorAll(CARDS)) {
-		const parentCard = element.parentElement?.closest(CARDS);
-		if ((parentCard && feed.contains(parentCard)) || shorts.has(element)) continue;
-		const video = extractVideo(element);
-		if (!video) continue;
+	for (const { element, video } of feedVideos(feed)) {
+		if (shorts.has(element)) continue;
 
 		found.add(element);
 		let card = cards.get(element);
@@ -62,7 +63,7 @@ function scan() {
 			cards.set(element, card);
 		}
 		applySettings(element, card, settings);
-		if (settings.negativity && !card.attempted && pending.size < BATCH_SIZE) pending.add(card.title);
+		if (__YOUFILTER_MOCK__ && settings.negativity && !card.attempted && pending.size < BATCH_SIZE) pending.add(card.title);
 	}
 	for (const element of cards.keys()) {
 		if (found.has(element)) continue;
@@ -121,6 +122,23 @@ void chrome.storage.local.get(SETTINGS_KEY).then(
 	(stored) => { if (!settings) updateSettings(readSettings(stored[SETTINGS_KEY])); },
 	() => { if (!settings) updateSettings(readSettings(undefined)); },
 );
+
+if (__YOUFILTER_PILOT__) {
+	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+		if (message !== PILOT_COLLECT || sender.id !== chrome.runtime.id
+			|| sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
+		const currentFeed = findFeed(location.pathname);
+		const titles = new Set<string>();
+		if (currentFeed) {
+			const shortCards = findShorts(currentFeed);
+			for (const { element, video } of feedVideos(currentFeed)) {
+				if (!shortCards.has(element)) titles.add(video.title);
+				if (titles.size >= PILOT_BATCH_SIZE) break;
+			}
+		}
+		sendResponse([...titles]);
+	});
+}
 
 document.addEventListener("yt-navigate-finish", scheduleScan);
 window.addEventListener("popstate", scheduleScan);

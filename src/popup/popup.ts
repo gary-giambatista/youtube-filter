@@ -1,12 +1,84 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
+import { isPilotToken, PILOT_COLLECT, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotTitles, type PilotResponse } from "../shared/pilot";
+
+declare const __YOUFILTER_PILOT__: boolean;
 
 async function initialize() {
 	const stored: Record<string, unknown> = await chrome.storage.local.get(SETTINGS_KEY).catch(() => ({}));
 	const settings = readSettings(stored[SETTINGS_KEY]);
-	bindToggle("#negativity-filter", "negativity", settings);
 	bindToggle("#shorts-filter", "shorts", settings);
+	if (__YOUFILTER_PILOT__) {
+		void initializePilot();
+		return;
+	}
+	bindToggle("#negativity-filter", "negativity", settings);
 	bindOptions("#filter-blur-options", BLUR_LEVELS, "blur", settings);
 	bindOptions("#video-hover-preview-options", PREVIEW_OPTIONS, "preview", settings);
+}
+
+async function initializePilot() {
+	const section = document.querySelector<HTMLElement>("#pilot");
+	const form = section?.querySelector("form");
+	const tokenField = section?.querySelector<HTMLInputElement>("#pilot-token");
+	const button = section?.querySelector("button");
+	const status = section?.querySelector("#pilot-status");
+	const list = section?.querySelector("#pilot-results");
+	if (!section || !form || !tokenField || !button || !status || !list) return;
+	for (const selector of ["#negativity-filter", "#custom-filters"]) {
+		const element = document.querySelector<HTMLElement>(selector);
+		if (element) element.hidden = true;
+	}
+	section.hidden = false;
+	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
+	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
+	button.disabled = false;
+	form.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		if (button.disabled) return;
+		list.replaceChildren();
+		const token = tokenField.value.trim();
+		if (!isPilotToken(token)) {
+			status.textContent = "Enter a valid pilot token.";
+			return;
+		}
+		button.disabled = true;
+		status.textContent = "Finding recommendations…";
+		try {
+			const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+			const collected: unknown = tab?.id === undefined ? undefined
+				: await chrome.tabs.sendMessage(tab.id, PILOT_COLLECT).catch(() => undefined);
+			const titles = readPilotTitles(collected);
+			if (!titles) {
+				status.textContent = "Open or refresh a YouTube home or watch page.";
+				return;
+			}
+			if (!titles.length) {
+				status.textContent = "No recommendations found on this page yet.";
+				return;
+			}
+			await chrome.storage.session.set({ [PILOT_TOKEN_KEY]: token });
+			status.textContent = `Scoring ${titles.length} recommendation${titles.length === 1 ? "" : "s"}…`;
+			const response: PilotResponse | undefined = await chrome.runtime.sendMessage({ type: PILOT_SCORE, titles });
+			if (!response || "error" in response) {
+				status.textContent = response?.error === "token" ? "The local Worker rejected this pilot token."
+					: "Scoring unavailable. Check the local Worker and try again.";
+				return;
+			}
+			const scored = response.rows.filter((row) => row.score).length;
+			status.textContent = `Scored ${scored} of ${response.rows.length} recommendations.`;
+			for (const { title, score } of response.rows) {
+				const row = document.createElement("li");
+				const details = document.createElement("small");
+				details.textContent = score ? `Negativity ${Math.round(score.negativity * 100)}% · Ordinary context ${Math.round(score.context * 100)}%` : "Score unavailable";
+				row.append(title, details);
+				list.append(row);
+			}
+		} catch {
+			status.textContent = "Scoring unavailable. Try again.";
+		} finally {
+			button.disabled = false;
+		}
+	});
 }
 
 async function saveSettings(settings: Settings) {

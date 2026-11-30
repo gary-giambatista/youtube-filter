@@ -1,8 +1,7 @@
-import { buildJevRequest, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
+import { buildJevRequest, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
+import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 
-const MAX_TITLES = 16;
 const MAX_BODY_BYTES = 16_384;
-const RUBRIC = "negativity-context-v1";
 const PROVIDER_URL = "https://api.typesafe.ai/v1/systemone";
 const jsonHeaders = { "Cache-Control": "no-store" };
 
@@ -49,7 +48,7 @@ async function readBody(request: Request): Promise<{ text: string } | { tooLarge
 
 function readItems(payload: unknown): Item[] | undefined {
 	if (!payload || typeof payload !== "object" || !("items" in payload) || !Array.isArray(payload.items)) return;
-	if (payload.items.length < 1 || payload.items.length > MAX_TITLES) return;
+	if (payload.items.length < 1 || payload.items.length > PILOT_BATCH_SIZE) return;
 	const items: Item[] = [];
 	const ids = new Set<string>();
 	for (const item of payload.items as unknown[]) {
@@ -99,7 +98,7 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 				const upstream = await providerFetch(PROVIDER_URL, {
 					method: "POST",
 					headers: { Authorization: `Bearer ${env.TYPESAFE_API_KEY}`, "Content-Type": "application/json" },
-					body: JSON.stringify(buildJevRequest([...uniqueTitles.values()], RUBRIC)),
+					body: JSON.stringify(buildJevRequest([...uniqueTitles.values()], JEV_CONTEXT_RUBRIC)),
 					signal: AbortSignal.timeout(3_000),
 				});
 				if (!upstream.ok) {
@@ -115,7 +114,7 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 					if (negativeProbability === undefined || contextProbability === undefined) return { id, status: "unavailable" };
 					return { id, status: "ok", negativeProbability, contextProbability };
 				});
-				return respond({ model: JEV_MODEL, rubric: RUBRIC, results });
+				return respond({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results });
 			} catch {
 				return respond({ error: "provider_unavailable" }, 503);
 			}

@@ -5,13 +5,15 @@
   "main": "popup.js",
   "type": "module",
   "scripts": {
-    "test": "npm run build:mock && node --test",
+    "test": "npm run build:mock && npm run build:pilot && node --test",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "build:mock": "vite build --mode mock",
+    "build:pilot": "vite build --mode pilot",
     "eval:jev": "node --env-file-if-exists=.env.local --experimental-strip-types eval/jev.ts",
     "worker:build": "cd worker && wrangler deploy --config wrangler.jsonc --dry-run --outdir ../output/worker",
-    "worker:smoke": "node --env-file-if-exists=.env.local worker/smoke.mjs"
+    "worker:smoke": "node --env-file-if-exists=.env.local worker/smoke.mjs",
+    "worker:dev": "cd worker && wrangler dev --local --ip 127.0.0.1 --port 8787 --env-file ../.env.local"
   },
   "keywords": [
     "youtube",

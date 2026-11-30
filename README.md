@@ -37,3 +37,12 @@ For a public-title dataset, pass its TSV path as a third argument. Each row is t
 `npm run worker:build` runs Wrangler's dry build and writes the bundle to `output/worker/`. `npm run worker:smoke` starts a disposable local Workers runtime, uses the key in `.env.local` to score one synthetic batch, and shuts it down.
 
 The Worker accepts `POST /v1/score` with a JSON `items` array of up to 16 `{ id, title }` entries. Set `YOUFILTER_PILOT_TOKEN` as a separate server secret and send it using `Authorization: Bearer <token>`. `TYPESAFE_API_KEY` is the Worker's credential for Jev. The response includes two scores per ID or an `unavailable` status. This route is for observing scores while videos stay visible.
+
+## Local Chrome scoring pilot
+
+1. Add `YOUFILTER_PILOT_TOKEN` to the ignored `.env.local` alongside `TYPESAFE_API_KEY`. Generate a separate value with `openssl rand -hex 32`.
+2. Run `npm run worker:dev` to serve the local Worker at `127.0.0.1:8787`.
+3. Run `npm run build:pilot`. In a Chrome test profile, load `dist-pilot/` as an unpacked extension and refresh a YouTube home or watch tab.
+4. Open the scoring popup, enter the **pilot token**, and click **Score recommendations**. The popup displays both scores and keeps videos visible while scoring. The Shorts setting works independently.
+
+Scoring sends at most 16 deduplicated titles with temporary request IDs to the local Worker and TypeSafe. The pilot token stays in extension session storage. The popup displays scores for the current request and does not save titles. The other extension builds have no loopback host permission.

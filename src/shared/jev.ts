@@ -1,5 +1,6 @@
 export const JEV_MODEL = "jev-1.14.0";
-export const JEV_RUBRICS = ["negativity-v1", "negativity-v2", "negativity-choice-v1", "negativity-context-v1"] as const;
+export const JEV_CONTEXT_RUBRIC = "negativity-context-v1";
+export const JEV_RUBRICS = ["negativity-v1", "negativity-v2", "negativity-choice-v1", JEV_CONTEXT_RUBRIC] as const;
 export type JevRubricVersion = typeof JEV_RUBRICS[number];
 type NoulRubricVersion = "negativity-v1" | "negativity-v2";
 
