@@ -24,7 +24,11 @@ test("pilot scores de-duplicated titles, returns by client ID, and leaves incomp
 		const { state, questions } = JSON.parse(init.body);
 		assert.deepEqual(state.titles, { a: "Headline A", c: "Headline C" });
 		assert.deepEqual(Object.keys(questions), ["a", "c", "a_context", "c_context"]);
-		return Response.json({ model: JEV_MODEL, answers: { c: noul(0.9), a_context: noul(0.2), a: noul(0.95) } });
+		return Response.json({
+			model: JEV_MODEL,
+			answers: { c: noul(0.9), a_context: noul(0.2), a: noul(0.95) },
+			usage: { input_tokens: 123, output_tokens: 12 },
+		});
 	});
 	const response = await worker.fetch(request([
 		{ id: "a", title: "Headline A" },
@@ -36,6 +40,7 @@ test("pilot scores de-duplicated titles, returns by client ID, and leaves incomp
 	assert.deepEqual(await response.json(), {
 		model: JEV_MODEL,
 		rubric: "negativity-context-v1",
+		inputTokens: 123,
 		results: [
 			{ id: "a", status: "ok", negativeProbability: 0.95, contextProbability: 0.2 },
 			{ id: "b", status: "ok", negativeProbability: 0.95, contextProbability: 0.2 },

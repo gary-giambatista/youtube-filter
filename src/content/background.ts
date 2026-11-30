@@ -1,5 +1,6 @@
 import { isClassificationRequest, type Classification, type ClassificationResponse } from "../shared/classification";
 import { isPilotToken, PILOT_SCORE, PILOT_SCORE_URL, readPilotRows, readPilotTitles, type PilotResponse, type PilotRow } from "../shared/pilot";
+import { EMPTY_PILOT_METRICS, PILOT_METRIC_KEYS, PILOT_METRICS_KEY, readCount, readPilotMetrics, type PilotMetrics } from "../shared/pilotMetrics";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../shared/retryAfter";
 import { openPilotScoreCache } from "./pilotScoreCache";
 
@@ -8,6 +9,7 @@ declare const __YOUFILTER_PILOT__: boolean;
 
 const COOLDOWN_KEY = "pilotScoreCooldown";
 let pilotCooldown: Promise<number> | undefined;
+let pilotMetricsWrite = Promise.resolve();
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
 	if (!isClassificationRequest(message)) return;
@@ -28,7 +30,7 @@ if (__YOUFILTER_PILOT__) {
 			|| !("titles" in message) || !("token" in message) || !isPilotToken(message.token)) return;
 		const titles = readPilotTitles(message.titles);
 		if (!titles?.length) return;
-		void scorePilotTitles(titles, message.token).then(sendResponse, () => sendResponse({ error: "unavailable" } satisfies PilotResponse));
+		void scoreAndRecordPilotTitles(titles, message.token).then(sendResponse);
 		return true;
 	});
 }
@@ -50,13 +52,30 @@ function pausePilotScoring(retryAt: number) {
 	return pilotCooldown;
 }
 
-async function scorePilotTitles(titles: string[], token: string): Promise<PilotResponse> {
+async function scoreAndRecordPilotTitles(titles: string[], token: string): Promise<PilotResponse> {
+	const metrics = { ...EMPTY_PILOT_METRICS, scoringClicks: 1, titlesChecked: titles.length };
+	const result: PilotResponse = await scorePilotTitles(titles, token, metrics)
+		.catch(() => ({ error: "unavailable" }));
+	const scored = "rows" in result ? result.rows.filter(({ score }) => score).length : 0;
+	metrics.cacheHits = "rows" in result ? result.cachedCount : 0;
+	metrics.unavailableScores = titles.length - scored;
+	pilotMetricsWrite = pilotMetricsWrite.then(async () => {
+		const stored = await chrome.storage.session.get(PILOT_METRICS_KEY);
+		const totals = readPilotMetrics(stored[PILOT_METRICS_KEY]);
+		for (const key of PILOT_METRIC_KEYS) totals[key] += metrics[key];
+		await chrome.storage.session.set({ [PILOT_METRICS_KEY]: totals });
+	}).catch(() => {});
+	await pilotMetricsWrite;
+	return result;
+}
+
+async function scorePilotTitles(titles: string[], token: string, metrics: PilotMetrics): Promise<PilotResponse> {
 	const cache = await openPilotScoreCache(token, titles);
 	const cachedCount = cache.scores.size;
 	const missing = titles.filter((title) => !cache.scores.has(title));
 	let retryAt: number | undefined;
 	if (missing.length) {
-		const result = await requestPilotScores(missing, token);
+		const result = await requestPilotScores(missing, token, metrics);
 		if (result && "error" in result) {
 			await cache.clear();
 			return result;
@@ -75,13 +94,34 @@ async function scorePilotTitles(titles: string[], token: string): Promise<PilotR
 	return { rows: titles.map((title) => ({ title, score: cache.scores.get(title) })), cachedCount, retryAt };
 }
 
-type WorkerResult = { rows: PilotRow[] } | { retryAt: number } | { error: "token" };
+type WorkerResult = { rows: PilotRow[]; inputTokens?: number } | { retryAt: number } | { error: "token" };
 
-async function requestPilotScores(titles: string[], token: string): Promise<WorkerResult | undefined> {
+async function requestPilotScores(titles: string[], token: string, metrics: PilotMetrics): Promise<WorkerResult | undefined> {
 	const pausedUntil = await readPilotCooldown();
-	if (pausedUntil > Date.now()) return { retryAt: pausedUntil };
+	if (pausedUntil > Date.now()) {
+		metrics.cooldownSkips = 1;
+		return { retryAt: pausedUntil };
+	}
 
 	const items = titles.map((title, index) => ({ id: `t${index + 1}`, title }));
+	metrics.workerRequests = 1;
+	metrics.titlesSent = items.length;
+	const started = performance.now();
+	const result = await fetchPilotScores(items, token);
+	metrics.workerTimeMs = Math.round(performance.now() - started);
+	if (!result || "error" in result) {
+		metrics.workerFailures = 1;
+	} else if ("retryAt" in result) {
+		metrics.cooldownResponses = 1;
+		result.retryAt = await pausePilotScoring(result.retryAt);
+	} else if (result.inputTokens !== undefined) {
+		metrics.inputTokens = result.inputTokens;
+		metrics.tokenReports = 1;
+	}
+	return result;
+}
+
+async function fetchPilotScores(items: { id: string; title: string }[], token: string): Promise<WorkerResult | undefined> {
 	try {
 		const response = await fetch(PILOT_SCORE_URL, {
 			method: "POST",
@@ -97,11 +137,15 @@ async function requestPilotScores(titles: string[], token: string): Promise<Work
 			const now = Date.now();
 			const delay = retryAfterSeconds(response.headers.get("retry-after"), now)
 				?? (response.status === 429 ? DEFAULT_RETRY_AFTER_SECONDS : undefined);
-			if (delay) return { retryAt: await pausePilotScoring(now + delay * 1_000) };
+			if (delay) return { retryAt: now + delay * 1_000 };
 		}
 		if (!response.ok) return;
-		const rows = readPilotRows(await response.json(), items);
-		if (rows) return { rows };
+		const body: unknown = await response.json();
+		const rows = readPilotRows(body, items);
+		if (!rows) return;
+		const inputTokens = body && typeof body === "object" && "inputTokens" in body
+			? readCount(body.inputTokens) : undefined;
+		return { rows, inputTokens };
 	} catch {
 		return;
 	}

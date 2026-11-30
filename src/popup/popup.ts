@@ -1,5 +1,6 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
 import { isPilotToken, PILOT_SCORE, PILOT_TOKEN_KEY, type PilotResponse } from "../shared/pilot";
+import { refreshPilotMetrics } from "./pilotMetrics";
 import { collectPilotTitles, initializePilotReview, rememberScoredTitles } from "./pilotReview";
 
 declare const __YOUFILTER_PILOT__: boolean;
@@ -24,6 +25,7 @@ async function initializePilot() {
 	const button = form?.querySelector("button");
 	const status = section?.querySelector("#pilot-status");
 	const list = section?.querySelector("#pilot-results");
+	const metrics = section?.querySelector("#pilot-metrics-values");
 	if (!section || !form || !tokenField || !button || !status || !list) return;
 	for (const selector of ["#negativity-filter", "#custom-filters"]) {
 		const element = document.querySelector<HTMLElement>(selector);
@@ -33,6 +35,7 @@ async function initializePilot() {
 	const refreshReview = initializePilotReview(section);
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
 	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
+	if (metrics) await refreshPilotMetrics(metrics);
 	button.disabled = false;
 	form.addEventListener("submit", async (event) => {
 		event.preventDefault();
@@ -85,6 +88,7 @@ async function initializePilot() {
 		} catch {
 			status.textContent = "Scoring unavailable. Try again.";
 		} finally {
+			if (metrics) await refreshPilotMetrics(metrics);
 			button.disabled = false;
 		}
 	});

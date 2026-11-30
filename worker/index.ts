@@ -1,5 +1,6 @@
 import { buildJevRequest, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
+import { readCount } from "../src/shared/pilotMetrics.ts";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
 const MAX_BODY_BYTES = 16_384;
@@ -63,10 +64,13 @@ function readItems(payload: unknown): Item[] | undefined {
 	return items;
 }
 
-function readAnswers(value: unknown) {
+function readProviderResult(value: unknown) {
 	if (!value || typeof value !== "object" || !("model" in value) || value.model !== JEV_MODEL) return;
 	if (!("answers" in value) || !value.answers || typeof value.answers !== "object" || Array.isArray(value.answers)) return;
-	return value.answers as Record<string, unknown>;
+	const usage = "usage" in value ? value.usage : undefined;
+	const inputTokens = usage && typeof usage === "object" && "input_tokens" in usage
+		? readCount(usage.input_tokens) : undefined;
+	return { answers: value.answers as Record<string, unknown>, inputTokens };
 }
 
 export function createWorker(providerFetch: typeof fetch = (input, init) => fetch(input, init)) {
@@ -110,8 +114,9 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 					const delay = providerDelay ?? (busy ? DEFAULT_RETRY_AFTER_SECONDS : undefined);
 					return respond({ error: "provider_unavailable" }, 503, delay ? { "Retry-After": String(delay) } : undefined);
 				}
-				const answers = readAnswers(await upstream.json());
-				if (!answers) return respond({ error: "provider_unavailable" }, 503);
+				const provider = readProviderResult(await upstream.json());
+				if (!provider) return respond({ error: "provider_unavailable" }, 503);
+				const { answers, inputTokens } = provider;
 				const results = items.map(({ id, title }) => {
 					const providerId = uniqueTitles.get(title)!.id;
 					const negativeProbability = readJevProbability(answers[providerId]);
@@ -119,7 +124,7 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 					if (negativeProbability === undefined || contextProbability === undefined) return { id, status: "unavailable" };
 					return { id, status: "ok", negativeProbability, contextProbability };
 				});
-				return respond({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results });
+				return respond({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results, inputTokens });
 			} catch {
 				return respond({ error: "provider_unavailable" }, 503);
 			}

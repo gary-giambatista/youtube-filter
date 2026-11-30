@@ -8,6 +8,7 @@ import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
 import { PILOT_COLLECT, PILOT_SCORE, PILOT_SCORE_URL, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
+import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
 import { createWorker } from "../worker/index.ts";
 
 const build = new URL("../dist-pilot/", import.meta.url);
@@ -88,6 +89,7 @@ function setup(t, workerFetch, titleCount, route = "/") {
 			chrome: { runtime: { id: extensionId, getURL, onMessage: backgroundPort.onMessage }, storage: { session } },
 			fetch: workerFetch,
 			AbortSignal,
+			performance,
 			TextEncoder,
 			crypto: webcrypto,
 			Date: class extends Date { static now() { return Date.now() + clockOffset; } },
@@ -220,7 +222,7 @@ test("pilot cache preserves hits during an outage and clears them after token re
 	const token = "first-pilot-token";
 	let status = 200;
 	const requests = [];
-	const { popup } = setup(t, async (_url, { headers, body }) => {
+	const { popup, session } = setup(t, async (_url, { headers, body }) => {
 		const { items } = JSON.parse(body);
 		requests.push({ auth: headers.Authorization, titles: items.map(({ title }) => title) });
 		if (status !== 200) return new Response(null, { status });
@@ -245,6 +247,11 @@ test("pilot cache preserves hits during an outage and clears them after token re
 	assert.match(popup.querySelector("#pilot-status").textContent, /rejected this pilot token/);
 	await score(popup, token);
 	assert.deepEqual(requests.at(-1).titles, ["Pilot title 0", "Pilot title 1"]);
+	const metrics = (await session.get())[PILOT_METRICS_KEY];
+	assert.equal(metrics.workerRequests, 5);
+	assert.equal(metrics.workerFailures, 4);
+	assert.equal(metrics.tokenReports, 0);
+	assert.match(popup.querySelector("#pilot-metrics-values").textContent, /Reported Jev input tokens—/);
 });
 
 test("rate-limited scoring keeps cached scores and skips network calls until the pause expires", async (t) => {
@@ -257,7 +264,7 @@ test("rate-limited scoring keeps cached scores and skips network calls until the
 		if (requests.length === 2) return new Response(null, { status: 429, headers: { "Retry-After": "9" } });
 		const answers = Object.fromEntries(Object.keys(questions).filter((id) => requests.length !== 1 || id.startsWith("t1"))
 			.map((id) => [id, { type: "noul", noul: 0.70 }]));
-		return Response.json({ model: JEV_MODEL, answers });
+		return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: requests.length === 1 ? 500 : 200 } });
 	});
 	const { popup, openPopup, restartBackground, advanceClock, session } = setup(t, (url, init) => {
 		workerCalls++;
@@ -284,6 +291,17 @@ test("rate-limited scoring keeps cached scores and skips network calls until the
 	assert.equal(workerCalls, 3);
 	assert.deepEqual(requests.at(-1), ["Pilot title 1"]);
 	assert.equal(reopened.querySelector("#pilot-status").textContent, "Scored 2 of 2 recommendations (1 cached).");
+	const { workerTimeMs, ...metrics } = (await session.get())[PILOT_METRICS_KEY];
+	assert.ok(Number.isSafeInteger(workerTimeMs) && workerTimeMs >= 0);
+	assert.deepEqual(metrics, {
+		scoringClicks: 5, titlesChecked: 10, cacheHits: 3, unavailableScores: 5,
+		workerRequests: 3, titlesSent: 4, workerFailures: 0, cooldownResponses: 1, cooldownSkips: 2,
+		inputTokens: 700, tokenReports: 2,
+	});
+	const visibleMetrics = reopened.querySelector("#pilot-metrics-values").textContent;
+	assert.match(visibleMetrics, /Worker requests attempted3Titles in requests4/);
+	assert.match(visibleMetrics, /Reported Jev input tokens700 \(2 of 3 requests\)/);
+	assert.doesNotMatch(visibleMetrics, /Pilot title|rate-limit-test-token/);
 });
 
 test("concurrent pilot requests keep a bounded cache without dropping score writes", async (t) => {
@@ -299,7 +317,10 @@ test("concurrent pilot requests keep a bounded cache without dropping score writ
 	}, popupSender);
 	const results = await Promise.all(Array.from({ length: 17 }, (_, batch) => sendBatch(batch)));
 	assert.ok(results.every(({ rows }) => rows.length === 16 && rows.every(({ score }) => score)));
-	assert.equal(Object.keys((await session.get()).pilotScoreCacheV1.entries).length, 256);
+	const stored = await session.get();
+	assert.equal(Object.keys(stored.pilotScoreCacheV1.entries).length, 256);
+	assert.equal(stored[PILOT_METRICS_KEY].scoringClicks, 17);
+	assert.equal(stored[PILOT_METRICS_KEY].titlesSent, 272);
 });
 
 test("blind review saves labels across popup openings and exports benchmark-ready JSON without network access", async (t) => {
@@ -373,7 +394,7 @@ test("the pilot popup reaches the local Workers runtime and live Jev", { skip: p
 	t.after(() => harness.close());
 	await harness.listen();
 	let calls = 0;
-	const { page, popup, openPopup, restartBackground } = setup(t, (url, init) => {
+	const { page, popup, openPopup, restartBackground, session } = setup(t, (url, init) => {
 		calls++;
 		assert.equal(url, PILOT_SCORE_URL);
 		return harness.getWorker().fetch(url, init);
@@ -387,6 +408,13 @@ test("the pilot popup reaches the local Workers runtime and live Jev", { skip: p
 	await score(reopened, token);
 	assert.equal(calls, 1);
 	assert.equal(reopened.querySelector("#pilot-status").textContent, "Scored 3 of 3 recommendations (3 cached).");
+	const metrics = (await session.get())[PILOT_METRICS_KEY];
+	assert.equal(metrics.scoringClicks, 2);
+	assert.equal(metrics.titlesChecked, 6);
+	assert.equal(metrics.workerRequests, 1);
+	assert.equal(metrics.cacheHits, 3);
+	assert.equal(metrics.tokenReports, 1);
+	assert.ok(metrics.inputTokens > 0);
 	assert.match(await read(manifest.background.service_worker), new RegExp(JEV_CONTEXT_RUBRIC));
 	assert.equal(page.document.querySelectorAll('[class*="yt-neg-filter-on"]').length, 0);
 });
