@@ -1,0 +1,7 @@
+{
+  "name": "youfilter-revival",
+  "main": "index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false
+}

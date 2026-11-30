@@ -4,11 +4,12 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { buildJevRequest, JEV_MODEL as MODEL, JEV_RUBRICS, readJevProbability, type JevRubricVersion } from "../src/shared/jev.ts";
+import { buildJevRequest, JEV_CONTEXT_SUFFIX, JEV_MODEL as MODEL, JEV_RUBRICS, readJevProbability, type JevRubricVersion } from "../src/shared/jev.ts";
 
 export { MODEL };
 const SIZES = [1, 4, 8, 16];
 const MIN_INTERVAL_MS = 300;
+const DEFAULT_CONTEXT_LIMIT = 0.6;
 
 type Example = { id: string; split: "calibration" | "holdout"; negative: boolean; title: string };
 
@@ -35,6 +36,7 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 		.sort((a, b) => a.order.localeCompare(b.order))
 		.map(({ example }) => example);
 	const scores = new Map<string, number>();
+	const contextScores = rubric === "negativity-context-v1" ? new Map<string, number>() : undefined;
 	const latency: number[] = [];
 	let inputTokens = 0;
 	let requestsWithUsage = 0;
@@ -49,7 +51,8 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 		const batch = ordered.slice(index, index + batchSize);
 		const started = performance.now();
 		try {
-			const response = await client.systemOne(buildJevRequest(batch, rubric));
+			const request = buildJevRequest(batch, rubric);
+			const response = await client.systemOne(request);
 			if (response.model !== MODEL) throw new Error(`Unexpected model ID returned for pinned benchmark`);
 			latency.push(performance.now() - started);
 			if (typeof response.usage.input_tokens === "number") {
@@ -57,14 +60,18 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 				requestsWithUsage++;
 				titlesWithUsage += batch.length;
 			}
-			const expectedIds = new Set(batch.map(({ id }) => id));
-			for (const [id, answer] of Object.entries(response.answers)) {
-				if (!expectedIds.has(id)) {
-					unexpectedIds++;
-					continue;
+			for (const id of Object.keys(response.answers)) {
+				if (!Object.hasOwn(request.questions, id)) unexpectedIds++;
+			}
+			for (const { id } of batch) {
+				const probability = readJevProbability(response.answers[id], rubric);
+				if (probability === undefined) continue;
+				if (contextScores) {
+					const context = readJevProbability(response.answers[id + JEV_CONTEXT_SUFFIX]);
+					if (context === undefined) continue;
+					contextScores.set(id, context);
 				}
-				const probability = readJevProbability(answer, rubric);
-				if (probability !== undefined) scores.set(id, probability);
+				scores.set(id, probability);
 			}
 		} catch (error) {
 			if (!(error instanceof APIError)) throw error;
@@ -86,6 +93,7 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 	const p95 = latency[Math.ceil(latency.length * 0.95) - 1];
 	return {
 		scores,
+		contextScores,
 		batchSize,
 		seed,
 		requests: Math.ceil(ordered.length / batchSize),
@@ -101,8 +109,8 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 
 type Measurement = Awaited<ReturnType<typeof measure>>;
 
-export function summarize(examples: Example[], measurement: Measurement, threshold: number, baseline?: Measurement) {
-	const { scores, ...stats } = measurement;
+export function summarize(examples: Example[], measurement: Measurement, threshold: number, baseline?: Measurement, contextLimit = DEFAULT_CONTEXT_LIMIT) {
+	const { scores, contextScores, ...stats } = measurement;
 	const falsePositiveIds: string[] = [];
 	const falseNegativeIds: string[] = [];
 	const changedIds: string[] = [];
@@ -112,10 +120,13 @@ export function summarize(examples: Example[], measurement: Measurement, thresho
 	for (const { id, negative } of examples) {
 		if (negative) positive++;
 		const score = scores.get(id);
-		if (score === undefined) missingIds.push(id);
-		const flagged = score !== undefined && score >= threshold;
+		const context = contextScores?.get(id);
+		if (score === undefined || (contextScores && context === undefined)) missingIds.push(id);
+		const flagged = score !== undefined && score >= threshold && (!contextScores || (context !== undefined && context < contextLimit));
 		const before = baseline?.scores.get(id);
-		if (score !== undefined && before !== undefined && flagged !== (before >= threshold)) changedIds.push(id);
+		const previousContext = baseline?.contextScores?.get(id);
+		const baselineFlagged = before !== undefined && before >= threshold && (!baseline?.contextScores || (previousContext !== undefined && previousContext < contextLimit));
+		if (score !== undefined && before !== undefined && flagged !== baselineFlagged) changedIds.push(id);
 		if (flagged && negative) truePositive++;
 		if (flagged && !negative) falsePositiveIds.push(id);
 		if (!flagged && negative) falseNegativeIds.push(id);
@@ -125,7 +136,7 @@ export function summarize(examples: Example[], measurement: Measurement, thresho
 	const falsePositiveRate = falsePositiveIds.length / (examples.length - positive);
 	const trueNegative = examples.length - positive - falsePositiveIds.length;
 	const accuracy = (truePositive + trueNegative) / examples.length;
-	return { ...stats, accuracy, truePositive, trueNegative, precision, recall, falsePositiveRate, missingIds, falsePositiveIds, falseNegativeIds, changedIds };
+	return { ...stats, ...(contextScores && { contextLimit }), accuracy, truePositive, trueNegative, precision, recall, falsePositiveRate, missingIds, falsePositiveIds, falseNegativeIds, changedIds };
 }
 
 function meetsQualityGate(result: ReturnType<typeof summarize>, reference: ReturnType<typeof summarize>) {

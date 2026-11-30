@@ -9,7 +9,9 @@
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "build:mock": "vite build --mode mock",
-    "eval:jev": "node --env-file-if-exists=.env.local --experimental-strip-types eval/jev.ts"
+    "eval:jev": "node --env-file-if-exists=.env.local --experimental-strip-types eval/jev.ts",
+    "worker:build": "cd worker && wrangler deploy --config wrangler.jsonc --dry-run --outdir ../output/worker",
+    "worker:smoke": "node --env-file-if-exists=.env.local worker/smoke.mjs"
   },
   "keywords": [
     "youtube",
@@ -29,6 +31,7 @@
     "jsdom": "^27.4.0",
     "typescript": "~5.9",
     "vite": "^6.0.3",
-    "vite-plugin-web-extension": "^4.3.1"
+    "vite-plugin-web-extension": "^4.3.1",
+    "wrangler": "^4.169.1"
   }
 }

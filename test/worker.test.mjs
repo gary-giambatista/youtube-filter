@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createWorker } from "../worker/index.ts";
+import { JEV_MODEL } from "../src/shared/jev.ts";
+
+const env = { TYPESAFE_API_KEY: "test-provider-key", YOUFILTER_PILOT_TOKEN: "test-pilot-token" };
+const noul = (value) => ({ type: "noul", noul: value });
+
+function request(items, token = env.YOUFILTER_PILOT_TOKEN) {
+	return new Request("http://localhost/v1/score", {
+		method: "POST",
+		headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+		body: JSON.stringify({ items }),
+	});
+}
+
+test("pilot scores de-duplicated titles, returns by client ID, and leaves incomplete pairs unavailable", async () => {
+	let calls = 0;
+	const worker = createWorker(async (url, init) => {
+		calls++;
+		assert.equal(url, "https://api.typesafe.ai/v1/systemone");
+		assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${env.TYPESAFE_API_KEY}`);
+		const { state, questions } = JSON.parse(init.body);
+		assert.deepEqual(state.titles, { a: "Headline A", c: "Headline C" });
+		assert.deepEqual(Object.keys(questions), ["a", "c", "a_context", "c_context"]);
+		return Response.json({ model: JEV_MODEL, answers: { c: noul(0.9), a_context: noul(0.2), a: noul(0.95) } });
+	});
+	const response = await worker.fetch(request([
+		{ id: "a", title: "Headline A" },
+		{ id: "b", title: " Headline A " },
+		{ id: "c", title: "Headline C" },
+	]), env);
+	assert.equal(response.status, 200);
+	assert.equal(response.headers.get("cache-control"), "no-store");
+	assert.deepEqual(await response.json(), {
+		model: JEV_MODEL,
+		rubric: "negativity-context-v1",
+		results: [
+			{ id: "a", status: "ok", negativeProbability: 0.95, contextProbability: 0.2 },
+			{ id: "b", status: "ok", negativeProbability: 0.95, contextProbability: 0.2 },
+			{ id: "c", status: "unavailable" },
+		],
+	});
+	assert.equal(calls, 1);
+});
+
+test("pilot rejects bad authorization and invalid batches before contacting the provider", async () => {
+	let calls = 0;
+	const worker = createWorker(async () => { calls++; return Response.json({}); });
+	const sample = { id: "t1", title: "Example" };
+	assert.equal((await worker.fetch(request([sample], "wrong-token"), env)).status, 401);
+	assert.equal((await worker.fetch(request([sample]), {})).status, 503);
+	assert.equal((await worker.fetch(request([sample, sample]), env)).status, 400);
+	const oversizedBatch = Array.from({ length: 17 }, (_, index) => ({ id: String(index), title: "Example" }));
+	assert.equal((await worker.fetch(request(oversizedBatch), env)).status, 400);
+	assert.equal((await worker.fetch(request([{ ...sample, title: "x".repeat(17_000) }]), env)).status, 413);
+	assert.equal(calls, 0);
+});
+
+test("pilot preserves provider cooldown without exposing the provider response", async () => {
+	const worker = createWorker(async () => new Response("provider-specific error", { status: 429, headers: { "Retry-After": "9" } }));
+	const response = await worker.fetch(request([{ id: "t1", title: "Example" }]), env);
+	assert.equal(response.status, 503);
+	assert.equal(response.headers.get("retry-after"), "9");
+	assert.deepEqual(await response.json(), { error: "provider_unavailable" });
+});

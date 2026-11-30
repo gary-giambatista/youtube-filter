@@ -52,6 +52,41 @@ test("the framing rubric sums mutually exclusive flag categories and rejects inc
 	assert.equal(readJevProbability({ ...answer, probabilities: { ...probabilities, fear_bait: 0.5 } }, "negativity-choice-v1"), undefined);
 });
 
+test("context scores can keep reviews visible and missing context cannot flag a title", async () => {
+	const examples = readExamples([
+		"calibration\tkeep\tA review of the worst camera I own",
+		"calibration\tflag\tHostile title with incomplete response",
+		"calibration\tflag\tExplicitly hostile title",
+	].join("\n"));
+	const client = new TypeSafeClient({
+		apiKey: "test-api-key",
+		baseURL: "https://api.typesafe.ai",
+		compression: false,
+		logLevel: "off",
+		retry: { maxRetries: 0 },
+		fetch: async (_input, init) => {
+			const { questions } = JSON.parse(init.body);
+			assert.equal(Object.keys(questions).length, 6);
+			assert.match(questions.t001_context.instructions, /key t001/);
+			return Response.json({
+				model: MODEL,
+				answers: {
+					t001: { type: "noul", noul: 0.96 }, t001_context: { type: "noul", noul: 0.81 },
+					t002: { type: "noul", noul: 0.99 },
+					t003: { type: "noul", noul: 0.95 }, t003_context: { type: "noul", noul: 0.1 },
+				},
+				usage: { input_tokens: 70, output_tokens: 8 },
+			});
+		},
+	});
+	const report = summarize(examples, await measure(client, examples, 16, "a", 0, "negativity-context-v1"), 0.8);
+	assert.equal(report.truePositive, 1);
+	assert.equal(report.trueNegative, 1);
+	assert.deepEqual(report.missingIds, ["t002"]);
+	assert.deepEqual(report.falseNegativeIds, ["t002"]);
+	assert.equal(report.unexpectedIds, 0);
+});
+
 test("the benchmark corpus has disjoint calibration and holdout splits", async () => {
 	const examples = readExamples(await readFile(new URL("../eval/titles.tsv", import.meta.url), "utf8"));
 	assert.equal(examples.length, 152);

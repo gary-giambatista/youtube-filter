@@ -23,6 +23,9 @@ yarn-error.log*
 .env
 .env.local
 .env.*.local
+.dev.vars
+.dev.vars.*
+.wrangler/
 
 # Optional: Ignore build output if generated during packaging
 output/

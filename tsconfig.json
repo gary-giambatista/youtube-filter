@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["chrome", "node"]
   },
-  "include": ["src/**/*.ts", "eval/**/*.ts"]
+  "include": ["src/**/*.ts", "eval/**/*.ts", "worker/**/*.ts"]
 }

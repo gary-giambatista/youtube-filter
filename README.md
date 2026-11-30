@@ -31,3 +31,9 @@ To try the extension, run `npm run build:mock`, then load `dist-mock/` as an unp
 The [revival plan](project-plan.html) tracks the remaining work. To run the live Jev benchmark, set `TYPESAFE_API_KEY` in your local environment or the git-ignored `.env.local` file and run `npm run eval:jev -- calibration 0.8`. The command sends only the synthetic calibration titles to TypeSafe and reports accuracy, incomplete answers, latency, rate-limit responses, and token usage by batch size. Review the labels and choose the threshold on calibration results before running `npm run eval:jev -- holdout <threshold>`. Reported IDs correspond to the one-based lines in `eval/titles.tsv`.
 
 For a public-title dataset, pass its TSV path as a third argument. Each row is the split (`calibration` or `holdout`), label (`flag` or `keep`), and title. Pass `negativity-v2` to test a narrower rubric or `negativity-choice-v1` to test categories of title framing. The default benchmark uses the original rubric for comparison. Reports include overall accuracy, the share of flags that matched the labels (precision), and the share of flagged labels that the model caught (recall).
+
+## Local scoring Worker
+
+`npm run worker:build` runs Wrangler's dry build and writes the bundle to `output/worker/`. `npm run worker:smoke` starts a disposable local Workers runtime, uses the key in `.env.local` to score one synthetic batch, and shuts it down.
+
+The Worker accepts `POST /v1/score` with a JSON `items` array of up to 16 `{ id, title }` entries. Set `YOUFILTER_PILOT_TOKEN` as a separate server secret and send it using `Authorization: Bearer <token>`. `TYPESAFE_API_KEY` is the Worker's credential for Jev. The response includes two scores per ID or an `unavailable` status. This route is for observing scores while videos stay visible.
