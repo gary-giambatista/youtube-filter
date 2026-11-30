@@ -45,4 +45,16 @@ The Worker accepts `POST /v1/score` with a JSON `items` array of up to 16 `{ id,
 3. Run `npm run build:pilot`. In a Chrome test profile, load `dist-pilot/` as an unpacked extension and refresh a YouTube home or watch tab.
 4. Open the scoring popup, enter the **pilot token**, and click **Score recommendations**. The popup displays both scores and keeps videos visible while scoring. The Shorts setting works independently.
 
-Scoring sends at most 16 deduplicated titles with temporary request IDs to the local Worker and TypeSafe. The pilot token stays in extension session storage. The popup displays scores for the current request and does not save titles. The other extension builds have no loopback host permission.
+Scoring sends at most 16 deduplicated titles with temporary request IDs to the local Worker and TypeSafe. The pilot token stays in extension session storage. Scoring displays the current results and stores a session-only title fingerprint to protect blind review. The other extension builds have no loopback host permission.
+
+### Label a holdout sample
+
+Open **Blind review** in the scoring popup, then select **Collect titles for review**. Use **Keep** or **Flag** based on the title and leave uncertain rows unlabeled. Scroll or switch YouTube pages to capture more titles. Capture and labeling stay local and work without a pilot token or Worker. Labels last for the Chrome extension session, so download them before restarting Chrome or reloading the extension.
+
+Select **Download holdout JSON** to save the labeled dataset. Titles with scores already shown in that session are excluded. A usable quality sample needs both Keep and Flag labels. To benchmark the context rubric with the development cutoff of `0.89`, run:
+
+```sh
+npm run eval:jev -- holdout 0.89 /path/to/youfilter-holdout.json negativity-context-v1
+```
+
+The benchmark sends the exported titles to TypeSafe when you run it. Keep the export local unless you choose to share the titles it contains.

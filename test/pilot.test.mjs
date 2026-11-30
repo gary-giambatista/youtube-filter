@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, webcrypto } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
+import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
 import { PILOT_COLLECT, PILOT_SCORE, PILOT_SCORE_URL, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
 import { createWorker } from "../worker/index.ts";
@@ -55,7 +56,7 @@ function setup(t, workerFetch, titleCount, route = "/") {
 		pretendToBeVisual: true,
 		runScripts: "outside-only",
 	});
-	const popup = new JSDOM(popupHtml, { runScripts: "outside-only" });
+	const popupWindows = [];
 	const observers = [];
 	page.window.MutationObserver = class extends page.window.MutationObserver {
 		constructor(callback) {
@@ -66,16 +67,17 @@ function setup(t, workerFetch, titleCount, route = "/") {
 	t.after(() => {
 		for (const observer of observers) observer.disconnect();
 		page.window.close();
-		popup.window.close();
+		for (const popup of popupWindows) popup.close();
 	});
 	const storage = {
 		local: { get: async () => ({}) },
 		onChanged: { addListener: () => {} },
 	};
-	let sessionValues = {};
+	const sessionValues = {};
 	const session = {
 		get: async () => structuredClone(sessionValues),
-		set: async (values) => { sessionValues = structuredClone(values); },
+		set: async (values) => { Object.assign(sessionValues, structuredClone(values)); },
+		remove: async (key) => { delete sessionValues[key]; },
 	};
 	const contentPort = createMessagePort();
 	const backgroundPort = createMessagePort();
@@ -88,20 +90,28 @@ function setup(t, workerFetch, titleCount, route = "/") {
 		runtime: { id: extensionId, getURL, onMessage: contentPort.onMessage, sendMessage: (message) => backgroundPort.send(message, { id: extensionId, url }) },
 		storage,
 	};
-	popup.window.chrome = {
-		runtime: { sendMessage: (message) => backgroundPort.send(message, popupSender) },
-		storage: { ...storage, session },
-		tabs: {
-			query: async () => [{ id: 1 }],
-			sendMessage: (id, message) => {
-				assert.equal(id, 1);
-				return contentPort.send(message, popupSender);
+	function openPopup() {
+		const { window } = new JSDOM(popupHtml, { runScripts: "outside-only" });
+		popupWindows.push(window);
+		window.TextEncoder = TextEncoder;
+		window.Blob = Blob;
+		Object.defineProperty(window.crypto, "subtle", { value: webcrypto.subtle });
+		window.chrome = {
+			runtime: { sendMessage: (message) => backgroundPort.send(message, popupSender) },
+			storage: { ...storage, session },
+			tabs: {
+				query: async () => [{ id: 1 }],
+				sendMessage: (id, message) => {
+					assert.equal(id, 1);
+					return contentPort.send(message, popupSender);
+				},
 			},
-		},
-	};
+		};
+		window.eval(popupScript);
+		return window.document;
+	}
 	page.window.eval(contentScript);
-	popup.window.eval(popupScript);
-	return { page: page.window, popup: popup.window.document, contentPort, backgroundPort, session };
+	return { page: page.window, popup: openPopup(), openPopup, contentPort, backgroundPort, session };
 }
 
 async function waitFor(predicate) {
@@ -164,6 +174,65 @@ test("the pilot skips unsupported YouTube pages without making a request", async
 	const { popup } = setup(t, () => assert.fail("Unsupported pages must never send titles"), 2, "/results?search_query=example");
 	await score(popup, "test-pilot-token");
 	assert.match(popup.querySelector("#pilot-status").textContent, /No recommendations found/);
+});
+
+test("blind review saves labels across popup openings and exports benchmark-ready JSON without network access", async (t) => {
+	const { page, popup, openPopup, session } = setup(t, () => assert.fail("Blind review must never send titles to the Worker"), 3);
+	page.document.querySelector("ytd-rich-item-renderer").getBoundingClientRect = () => ({ bottom: -20 });
+	await waitFor(() => !popup.querySelector("#pilot").hidden);
+	popup.querySelector("#pilot-review").open = true;
+	popup.querySelector("#pilot-review-capture").click();
+	await waitFor(() => popup.querySelectorAll("#pilot-review-titles select").length === 3);
+	const [keep, flag] = popup.querySelectorAll("#pilot-review-titles select");
+	keep.value = "keep";
+	keep.dispatchEvent(new popup.defaultView.Event("change"));
+	flag.value = "flag";
+	flag.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => popup.querySelector("#pilot-review-counts").textContent === "1 keep · 1 flag");
+	assert.equal((await session.get())[PILOT_TOKEN_KEY], undefined);
+	assert.equal(popup.querySelector("#pilot-results").textContent, "");
+
+	const reopened = openPopup();
+	await waitFor(() => reopened.querySelectorAll("#pilot-review-titles select").length === 3);
+	assert.equal(reopened.querySelector("#pilot-review-counts").textContent, "1 keep · 1 flag");
+	let file;
+	let downloaded;
+	reopened.defaultView.URL.createObjectURL = (blob) => { file = blob; return "blob:fixture-holdout"; };
+	reopened.defaultView.URL.revokeObjectURL = () => {};
+	reopened.defaultView.HTMLAnchorElement.prototype.click = function () { downloaded = this.download; };
+	reopened.querySelector("#pilot-review-download").click();
+	await waitFor(() => downloaded === "youfilter-holdout.json");
+	const examples = readHoldoutExamples(await file.text());
+	assert.deepEqual(examples.map(({ split, negative, title }) => [split, negative, title]), [
+		["holdout", false, "Pilot title 1"], ["holdout", true, "Pilot title 2"],
+	]);
+});
+
+test("scores shown in this session exclude the matching title from review exports", async (t) => {
+	const { popup } = setup(t, async () => Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: [
+		{ id: "t1", status: "ok", negativeProbability: 0.89, contextProbability: 0.1 },
+	] }), 2);
+	await waitFor(() => !popup.querySelector("#pilot").hidden);
+	popup.querySelector("#pilot-review-capture").click();
+	await waitFor(() => popup.querySelectorAll("#pilot-review-titles select").length === 2);
+	const [first, second] = popup.querySelectorAll("#pilot-review-titles select");
+	first.value = "keep";
+	first.dispatchEvent(new popup.defaultView.Event("change"));
+	second.value = "flag";
+	second.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => popup.querySelector("#pilot-review-counts").textContent === "1 keep · 1 flag");
+	await score(popup, "test-pilot-token");
+	assert.equal(popup.querySelector("#pilot-status").textContent, "Scored 1 of 2 recommendations.");
+	assert.equal(popup.querySelector("#pilot-review-counts").textContent, "0 keep · 1 flag");
+	assert.doesNotMatch(popup.querySelector("#pilot-review-titles").textContent, /Pilot title 0/);
+	let payload;
+	let requested = false;
+	popup.defaultView.URL.createObjectURL = (blob) => { payload = blob; return "blob:fixture-holdout"; };
+	popup.defaultView.URL.revokeObjectURL = () => {};
+	popup.defaultView.HTMLAnchorElement.prototype.click = () => { requested = true; };
+	popup.querySelector("#pilot-review-download").click();
+	await waitFor(() => requested);
+	assert.deepEqual(readHoldoutExamples(await payload.text()).map(({ title }) => title), ["Pilot title 1"]);
 });
 
 test("the pilot popup reaches the local Workers runtime and live Jev", { skip: process.env.YOUFILTER_LIVE_PILOT_TEST !== "1" }, async (t) => {

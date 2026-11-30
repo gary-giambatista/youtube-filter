@@ -129,14 +129,20 @@ if (__YOUFILTER_PILOT__) {
 			|| sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
 		const currentFeed = findFeed(location.pathname);
 		const titles = new Set<string>();
+		const aboveViewport = new Set<string>();
 		if (currentFeed) {
 			const shortCards = findShorts(currentFeed);
 			for (const { element, video } of feedVideos(currentFeed)) {
-				if (!shortCards.has(element)) titles.add(video.title);
+				if (shortCards.has(element)) continue;
+				if (element.getBoundingClientRect().bottom < 0) {
+					if (aboveViewport.size < PILOT_BATCH_SIZE) aboveViewport.add(video.title);
+					continue;
+				}
+				titles.add(video.title);
 				if (titles.size >= PILOT_BATCH_SIZE) break;
 			}
 		}
-		sendResponse([...titles]);
+		sendResponse([...new Set([...titles, ...aboveViewport])].slice(0, PILOT_BATCH_SIZE));
 	});
 }
 

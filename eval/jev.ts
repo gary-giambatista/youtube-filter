@@ -5,6 +5,7 @@ import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { buildJevRequest, JEV_CONTEXT_SUFFIX, JEV_MODEL as MODEL, JEV_RUBRICS, readJevProbability, type JevRubricVersion } from "../src/shared/jev.ts";
+import { readHoldout } from "../src/shared/holdout.ts";
 
 export { MODEL };
 const SIZES = [1, 4, 8, 16];
@@ -28,6 +29,15 @@ export function readExamples(input: string): Example[] {
 		splitsByTitle.set(example.title, example.split);
 	}
 	return examples;
+}
+
+export function readHoldoutExamples(input: string): Example[] {
+	return readHoldout(JSON.parse(input)).map(({ title, label }, index) => ({
+		id: `t${String(index + 1).padStart(3, "0")}`,
+		split: "holdout",
+		negative: label === "flag",
+		title,
+	}));
 }
 
 export async function measure(client: TypeSafeClient, examples: Example[], batchSize: number, seed: string, interval = MIN_INTERVAL_MS, rubric?: JevRubricVersion) {
@@ -163,11 +173,13 @@ async function main() {
 	const threshold = Number(thresholdArgument);
 	const rubric = JEV_RUBRICS.find((version) => version === rubricArgument);
 	if ((split !== "calibration" && split !== "holdout") || !Number.isFinite(threshold) || threshold <= 0 || threshold >= 1 || !rubric) {
-		throw new Error(`Usage: npm run eval:jev -- [calibration|holdout] [threshold between 0 and 1] [titles.tsv] [${JEV_RUBRICS.join("|")}]`);
+		throw new Error(`Usage: npm run eval:jev -- [calibration|holdout] [threshold between 0 and 1] [titles.tsv|holdout.json] [${JEV_RUBRICS.join("|")}]`);
 	}
 	if (!process.env.TYPESAFE_API_KEY) throw new Error("Set TYPESAFE_API_KEY in your local environment to run the live benchmark.");
-	const examples = readExamples(await readFile(dataPath ?? new URL("titles.tsv", import.meta.url), "utf8"))
-		.filter((example) => example.split === split);
+	const input = await readFile(dataPath ?? new URL("titles.tsv", import.meta.url), "utf8");
+	const isHoldoutExport = dataPath?.toLowerCase().endsWith(".json");
+	if (isHoldoutExport && split !== "holdout") throw new Error("Use the holdout split for a YouFilter review export.");
+	const examples = (isHoldoutExport ? readHoldoutExamples(input) : readExamples(input)).filter((example) => example.split === split);
 	if (!examples.some((example) => example.negative) || !examples.some((example) => !example.negative)) {
 		throw new Error("Both flagged and kept examples are needed in the selected split.");
 	}

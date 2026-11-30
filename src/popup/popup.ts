@@ -1,5 +1,6 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
-import { isPilotToken, PILOT_COLLECT, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotTitles, type PilotResponse } from "../shared/pilot";
+import { isPilotToken, PILOT_SCORE, PILOT_TOKEN_KEY, type PilotResponse } from "../shared/pilot";
+import { collectPilotTitles, initializePilotReview, rememberScoredTitles } from "./pilotReview";
 
 declare const __YOUFILTER_PILOT__: boolean;
 
@@ -20,7 +21,7 @@ async function initializePilot() {
 	const section = document.querySelector<HTMLElement>("#pilot");
 	const form = section?.querySelector("form");
 	const tokenField = section?.querySelector<HTMLInputElement>("#pilot-token");
-	const button = section?.querySelector("button");
+	const button = form?.querySelector("button");
 	const status = section?.querySelector("#pilot-status");
 	const list = section?.querySelector("#pilot-results");
 	if (!section || !form || !tokenField || !button || !status || !list) return;
@@ -29,6 +30,7 @@ async function initializePilot() {
 		if (element) element.hidden = true;
 	}
 	section.hidden = false;
+	const refreshReview = initializePilotReview(section);
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
 	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
 	button.disabled = false;
@@ -44,10 +46,7 @@ async function initializePilot() {
 		button.disabled = true;
 		status.textContent = "Finding recommendations…";
 		try {
-			const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-			const collected: unknown = tab?.id === undefined ? undefined
-				: await chrome.tabs.sendMessage(tab.id, PILOT_COLLECT).catch(() => undefined);
-			const titles = readPilotTitles(collected);
+			const titles = await collectPilotTitles();
 			if (!titles) {
 				status.textContent = "Open or refresh a YouTube home or watch page.";
 				return;
@@ -64,6 +63,8 @@ async function initializePilot() {
 					: "Scoring unavailable. Check the local Worker and try again.";
 				return;
 			}
+			await rememberScoredTitles(response.rows.filter((row) => row.score).map(({ title }) => title));
+			await refreshReview?.();
 			const scored = response.rows.filter((row) => row.score).length;
 			status.textContent = `Scored ${scored} of ${response.rows.length} recommendations.`;
 			for (const { title, score } of response.rows) {
