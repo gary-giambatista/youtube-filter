@@ -201,6 +201,40 @@ test("the pilot skips unsupported YouTube pages without making a request", async
 	assert.match(popup.querySelector("#pilot-status").textContent, /No recommendations found/);
 });
 
+test("pilot preview switches cutoffs without rescoring and honors the ordinary context limit", async (t) => {
+	let workerCalls = 0;
+	const { page, popup } = setup(t, async () => {
+		workerCalls++;
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: [
+			{ id: "t1", status: "ok", negativeProbability: 0.95, contextProbability: 0.59 },
+			{ id: "t2", status: "ok", negativeProbability: 0.89, contextProbability: 0.59 },
+			{ id: "t3", status: "ok", negativeProbability: 0.86, contextProbability: 0.2 },
+			{ id: "t4", status: "ok", negativeProbability: 0.99, contextProbability: 0.6 },
+		] });
+	}, 5);
+	const preview = popup.querySelector("#pilot-match-preview");
+	const strength = popup.querySelector("#pilot-match-strength");
+	const outcomes = () => [...popup.querySelectorAll("#pilot-results small")].map(({ textContent }) => textContent.split(" · ").at(-1));
+	assert.equal(preview.hidden, true);
+	await score(popup, "test-pilot-token");
+	assert.equal(preview.hidden, false);
+	assert.equal(strength.value, "normal");
+	assert.deepEqual(outcomes(), ["Would flag", "Would flag", "Would keep", "Would keep", "Score unavailable"]);
+
+	strength.value = "weak";
+	strength.dispatchEvent(new popup.defaultView.Event("change"));
+	assert.deepEqual(outcomes(), ["Would flag", "Would keep", "Would keep", "Would keep", "Score unavailable"]);
+	assert.match(popup.querySelector("#pilot-match-criteria").textContent, /at least 95%.*below 60%/);
+
+	strength.value = "strong";
+	strength.dispatchEvent(new popup.defaultView.Event("change"));
+	assert.deepEqual(outcomes(), ["Would flag", "Would flag", "Would flag", "Would keep", "Score unavailable"]);
+	assert.match(popup.querySelector("#pilot-match-criteria").textContent, /at least 86%.*below 60%/);
+	assert.equal(workerCalls, 1);
+	assert.match(popup.querySelector("#pilot-metrics-values").textContent, /Worker requests attempted1/);
+	assert.equal(page.document.querySelectorAll('[class*="yt-neg-filter-on"]').length, 0);
+});
+
 test("the hosted pilot build uses one validated HTTPS host and scores through that endpoint", async (t) => {
 	for (const origin of [undefined, "", "http://example.com", "https://*.example.com", "https://127.0.0.1",
 		"https://localhost", "https://a:b@example.com", "https://example.com:8443", "https://example.com/v1/score",

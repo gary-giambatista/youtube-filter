@@ -187,6 +187,15 @@
         <button type="submit" disabled>Score recommendations</button>
       </form>
       <p id="pilot-status" role="status"></p>
+      <div id="pilot-match-preview" hidden>
+        <label for="pilot-match-strength">Match strength preview</label>
+        <select id="pilot-match-strength" aria-describedby="pilot-match-criteria">
+          <option value="weak">Weak</option>
+          <option value="normal" selected>Normal (recommended)</option>
+          <option value="strong">Strong</option>
+        </select>
+        <p id="pilot-match-criteria"></p>
+      </div>
       <ul id="pilot-results" aria-label="Recommendation scores"></ul>
       <details id="pilot-metrics">
         <summary>Scoring metrics</summary>

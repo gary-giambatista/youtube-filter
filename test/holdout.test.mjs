@@ -66,7 +66,8 @@ test("the holdout gate uses both batch orders and excludes disputed titles from 
 			for (const [id, title] of titles) {
 				assert.notEqual(title, "Disputed headline");
 				const negative = title === "Z hostile headline";
-				answers[id] = { type: "noul", noul: negative || requests.length === 4 ? 0.95 : 0.1 };
+				const keepScore = requests.length === 4 ? 0.95 : requests.length === 3 ? 0.86 : 0.1;
+				answers[id] = { type: "noul", noul: negative ? 0.89 : keepScore };
 				if (!(negative && requests.length === 4)) answers[id + "_context"] = { type: "noul", noul: 0.1 };
 			}
 			return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: 20, output_tokens: 4 } });
@@ -79,5 +80,10 @@ test("the holdout gate uses both batch orders and excludes disputed titles from 
 	assert.deepEqual(report.batched.map(({ seed, gate }) => [seed, gate.passed]), [["a", true], ["b", false]]);
 	assert.equal(report.passed, false);
 	assert.deepEqual(report.batched[1].gate.checks, { completeAnswers: false, precision: false, falsePositiveRate: false, recall: false });
+	assert.deepEqual(report.strengthComparisons.weak.cutoffs, { negativity: 0.95, context: 0.6 });
+	assert.equal(report.strengthComparisons.weak.batched[0].truePositive, 0);
+	assert.deepEqual(report.strengthComparisons.strong.cutoffs, { negativity: 0.86, context: 0.6 });
+	assert.equal(report.strengthComparisons.strong.batched[0].falsePositiveIds.length, 1);
+	assert.equal(report.strengthComparisons.strong.batched[0].gate.passed, false);
 	assert.deepEqual(report.caseSources.t002, [{ file: 2, row: 3, label: "flag" }]);
 });

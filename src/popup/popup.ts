@@ -2,6 +2,7 @@ import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings
 import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_SCORE, PILOT_TOKEN_KEY, type PilotResponse } from "../shared/pilot";
 import { refreshPilotMetrics } from "./pilotMetrics";
 import { collectPilotTitles, initializePilotReview, rememberScoredTitles } from "./pilotReview";
+import { initializePilotScorePreview } from "./pilotScorePreview";
 
 declare const __YOUFILTER_PILOT__: boolean;
 declare const __YOUFILTER_PILOT_ORIGIN__: string;
@@ -38,6 +39,7 @@ async function initializePilot() {
 	const workerName = local ? "local Worker" : "hosted Worker";
 	section.hidden = false;
 	const refreshReview = initializePilotReview(section);
+	const showScores = initializePilotScorePreview(section, list);
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
 	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
 	if (metrics) await refreshPilotMetrics(metrics);
@@ -45,7 +47,7 @@ async function initializePilot() {
 	form.addEventListener("submit", async (event) => {
 		event.preventDefault();
 		if (button.disabled) return;
-		list.replaceChildren();
+		showScores([]);
 		const token = tokenField.value.trim();
 		if (!isPilotToken(token)) {
 			status.textContent = "Enter a valid pilot token.";
@@ -83,13 +85,7 @@ async function initializePilot() {
 			} else {
 				status.textContent = summary;
 			}
-			for (const { title, score } of response.rows) {
-				const row = document.createElement("li");
-				const details = document.createElement("small");
-				details.textContent = score ? `Negativity ${Math.round(score.negativity * 100)}% · Ordinary context ${Math.round(score.context * 100)}%` : "Score unavailable";
-				row.append(title, details);
-				list.append(row);
-			}
+			showScores(response.rows);
 		} catch {
 			status.textContent = "Scoring unavailable. Try again.";
 		} finally {

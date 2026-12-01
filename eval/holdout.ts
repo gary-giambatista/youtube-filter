@@ -8,9 +8,9 @@ import { parseArgs } from "node:util";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
+import { NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
 import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeHoldoutExamples, measure, MIN_INTERVAL_MS, QUALITY_GATE, summarize } from "./jev.ts";
 
-const NEGATIVITY_CUTOFF = 0.89;
 const SEEDS = ["a", "b"];
 
 type ReviewExport = { name: string; items: HoldoutItem[] };
@@ -65,22 +65,35 @@ export async function evaluateHoldout(client: TypeSafeClient, prepared: ReturnTy
 	const examples = makeHoldoutExamples(prepared.items);
 	const rubric = JEV_CONTEXT_RUBRIC;
 	const baselineMeasurement = await measure(client, examples, 1, SEEDS[0], interval, rubric);
-	const baseline = summarize(examples, baselineMeasurement, NEGATIVITY_CUTOFF, undefined, DEFAULT_CONTEXT_LIMIT);
-	const batched = [];
+	const measurements: (typeof baselineMeasurement)[] = [];
 	for (const seed of SEEDS) {
 		if (interval) await delay(interval);
-		const measurement = await measure(client, examples, PILOT_BATCH_SIZE, seed, interval, rubric);
-		const scores = summarize(examples, measurement, NEGATIVITY_CUTOFF, baselineMeasurement, DEFAULT_CONTEXT_LIMIT);
-		batched.push({ ...scores, gate: checkQualityGate(scores, baseline) });
+		measurements.push(await measure(client, examples, PILOT_BATCH_SIZE, seed, interval, rubric));
 	}
+
+	function summarizeStrength(threshold: number) {
+		const baseline = summarize(examples, baselineMeasurement, threshold, undefined, DEFAULT_CONTEXT_LIMIT);
+		const batched = measurements.map((measurement) => {
+			const scores = summarize(examples, measurement, threshold, baselineMeasurement, DEFAULT_CONTEXT_LIMIT);
+			return { ...scores, gate: checkQualityGate(scores, baseline) };
+		});
+		return {
+			cutoffs: { negativity: threshold, context: DEFAULT_CONTEXT_LIMIT },
+			passed: batched.every(({ gate }) => gate.passed),
+			baseline,
+			batched,
+		};
+	}
+
 	return {
 		model: JEV_MODEL,
 		rubric,
-		cutoffs: { negativity: NEGATIVITY_CUTOFF, context: DEFAULT_CONTEXT_LIMIT },
 		criteria: QUALITY_GATE,
-		passed: batched.every(({ gate }) => gate.passed),
-		baseline,
-		batched,
+		...summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.normal),
+		strengthComparisons: {
+			weak: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.weak),
+			strong: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.strong),
+		},
 		caseSources: Object.fromEntries(examples.map(({ id }, index) => [id, prepared.sources[index]])),
 	};
 }

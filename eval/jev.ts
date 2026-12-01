@@ -6,11 +6,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { buildJevRequest, JEV_CONTEXT_SUFFIX, JEV_MODEL as MODEL, JEV_RUBRICS, readJevProbability, type JevRubricVersion } from "../src/shared/jev.ts";
 import { readHoldout, type HoldoutItem } from "../src/shared/holdout.ts";
+import { matchesNegativity, NEGATIVITY_CONTEXT_LIMIT } from "../src/shared/negativity.ts";
 
 export { MODEL };
 const SIZES = [1, 4, 8, 16];
 export const MIN_INTERVAL_MS = 300;
-export const DEFAULT_CONTEXT_LIMIT = 0.6;
+export const DEFAULT_CONTEXT_LIMIT = NEGATIVITY_CONTEXT_LIMIT;
 
 type Example = { id: string; split: "calibration" | "holdout"; negative: boolean; title: string };
 
@@ -136,10 +137,12 @@ export function summarize(examples: Example[], measurement: Measurement, thresho
 		const score = scores.get(id);
 		const context = contextScores?.get(id);
 		if (score === undefined || (contextScores && context === undefined)) missingIds.push(id);
-		const flagged = score !== undefined && score >= threshold && (!contextScores || (context !== undefined && context < contextLimit));
+		const flagged = contextScores ? matchesNegativity(score, context, threshold, contextLimit)
+			: score !== undefined && score >= threshold;
 		const before = baseline?.scores.get(id);
 		const previousContext = baseline?.contextScores?.get(id);
-		const baselineFlagged = before !== undefined && before >= threshold && (!baseline?.contextScores || (previousContext !== undefined && previousContext < contextLimit));
+		const baselineFlagged = baseline?.contextScores ? matchesNegativity(before, previousContext, threshold, contextLimit)
+			: before !== undefined && before >= threshold;
 		if (score !== undefined && before !== undefined && flagged !== baselineFlagged) changedIds.push(id);
 		if (flagged && negative) truePositive++;
 		if (flagged && !negative) falsePositiveIds.push(id);

@@ -49,6 +49,8 @@ Scoring sends at most 16 deduplicated titles with temporary request IDs to the W
 
 Scoring also records a session-only fingerprint for every title whose score is shown, including a score served from the cache, to protect blind review.
 
+After scoring, use **Match strength preview** to compare Weak (95% negativity), Normal (89%), and Strong (86%). A title must meet the selected negativity cutoff and have ordinary context below 60%. Switching strength updates the decisions for the scores already shown and makes zero extra requests. The control is available in the pilot builds. Automatic hiding still requires fresh blind evaluation.
+
 An all-cache request uses the existing scores locally. Token revocation takes effect on the next Worker request or when the cached scores expire.
 
 When TypeSafe rate-limits scoring or reports overload, the pilot honors the Worker's `Retry-After` and shows how long to wait. The Worker supplies a three-second pause when TypeSafe omits a usable delay. The pause survives reopening the popup and restarting the extension worker. Cached scores remain available during the pause, and the next scoring click after it expires can request the missing scores.
@@ -77,9 +79,11 @@ mkdir -p output
 npm run --silent eval:holdout -- ./first-review.json ./second-review.json > output/pilot-holdout-report.json
 ```
 
-The live command uses the pinned context rubric, the `0.89` negativity cutoff, and the `0.60` context cutoff. It compares single-title calls with two shuffled passes at 16 titles per request. The report shows each pass's precision, false-positive rate, recall, answer completeness, and benchmark case references. Both passes must meet the existing quality gates for `passed` to be true. Exit status `2` means the report was written and a gate failed. A release decision still needs fresh labels and review of the disagreements.
+The live command uses the pinned context rubric and compares single-title calls with two shuffled passes at 16 titles per request. The top-level result evaluates Normal with negativity at least `0.89` and context below `0.60`. The `strengthComparisons` field evaluates Weak and Strong with the same API answers. The report shows each pass's precision, false-positive rate, recall, answer completeness, and benchmark case references. Both Normal passes must meet the existing quality gates for the top-level `passed` to be true. Exit status `2` means the report was written and the Normal gate failed. A release decision still needs fresh labels and review of the disagreements.
 
 ## Hosted scoring pilot on Cloudflare Workers
+
+The current private pilot scores at `https://youfilter-scoring-pilot.youfilter.workers.dev/v1/score`. The deployed smoke test verified token rejection and scored four synthetic IDs with live Jev. An isolated Chrome profile scored all three titles in a watch-page fixture through the deployed Worker and collected 16 titles locally from a public YouTube watch page through Blind review. Use the `YOUFILTER_PILOT_TOKEN` value in the ignored `.env.pilot.local` file when loading the hosted build in a Chrome test profile.
 
 1. Run `npx wrangler login` and `npx wrangler whoami` in this repository. Select the account with the intended `workers.dev` subdomain.
 2. Create the ignored `.env.pilot.local` file with just two values, `TYPESAFE_API_KEY` and a separate `YOUFILTER_PILOT_TOKEN`. Generate the hosted token with `openssl rand -hex 32`. Wrangler uploads both as Worker secrets. Enter only the pilot token in the Chrome popup. [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
@@ -87,7 +91,7 @@ The live command uses the pinned context rubric, the `0.89` negativity cutoff, a
 4. Run the hosted smoke test and build the extension.
 
    ```sh
-   export YOUFILTER_PILOT_ORIGIN="https://youfilter-scoring-pilot.YOUR-SUBDOMAIN.workers.dev"
+   export YOUFILTER_PILOT_ORIGIN="https://youfilter-scoring-pilot.youfilter.workers.dev"
    npm run worker:smoke:hosted
    npm run build:pilot:hosted
    ```
