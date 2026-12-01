@@ -180,7 +180,7 @@ test("the pilot scores at most 16 titles after an explicit click and keeps the c
 		return worker.fetch(new Request(url, init), { TYPESAFE_API_KEY: "fake-provider-key", YOUFILTER_PILOT_TOKEN: token });
 	}, 18);
 	await waitFor(() => !popup.querySelector("#pilot").hidden);
-	assert.equal(popup.querySelector("#negativity-filter").hidden, true);
+	assert.equal(popup.querySelector("#negativity-filter"), null);
 	assert.equal(calls, 0);
 	const webSender = { id: extensionId, url: "https://www.youtube.com/" };
 	assert.equal(await contentPort.send(PILOT_COLLECT, webSender), undefined);

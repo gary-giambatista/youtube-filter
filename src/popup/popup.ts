@@ -7,6 +7,7 @@ import { capturePilotPreview, initializePilotScorePreview } from "./pilotScorePr
 
 declare const __YOUFILTER_PILOT__: boolean;
 declare const __YOUFILTER_PILOT_ORIGIN__: string;
+declare const __YOUFILTER_MOCK__: boolean;
 
 async function initialize() {
 	const stored: Record<string, unknown> = await chrome.storage.local.get(SETTINGS_KEY).catch(() => ({}));
@@ -14,11 +15,12 @@ async function initialize() {
 	bindToggle("#shorts-filter", "shorts", settings);
 	if (__YOUFILTER_PILOT__) {
 		void initializePilot();
-		return;
 	}
-	bindToggle("#negativity-filter", "negativity", settings);
-	bindOptions("#filter-blur-options", BLUR_LEVELS, "blur", settings);
-	bindOptions("#video-hover-preview-options", PREVIEW_OPTIONS, "preview", settings);
+	if (__YOUFILTER_MOCK__) {
+		bindToggle("#negativity-filter", "negativity", settings);
+		bindOptions("#filter-blur-options", BLUR_LEVELS, "blur", settings);
+		bindOptions("#video-hover-preview-options", PREVIEW_OPTIONS, "preview", settings);
+	}
 }
 
 async function initializePilot() {
@@ -32,10 +34,6 @@ async function initializePilot() {
 	const metrics = section?.querySelector("#pilot-metrics-values");
 	const destination = section?.querySelector("#pilot-destination");
 	if (!section || !form || !tokenField || !button || !simulate || !status || !list || !destination) return;
-	for (const selector of ["#negativity-filter", "#custom-filters"]) {
-		const element = document.querySelector<HTMLElement>(selector);
-		if (element) element.hidden = true;
-	}
 	const local = __YOUFILTER_PILOT_ORIGIN__ === LOCAL_PILOT_ORIGIN;
 	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
 	const workerName = local ? "local Worker" : "hosted Worker";

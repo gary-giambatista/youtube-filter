@@ -53,6 +53,7 @@ function scan() {
 	for (const element of visibleShorts) element.classList.add(shortsClass);
 	shorts = visibleShorts;
 
+	if (!__YOUFILTER_MOCK__) return;
 	const found = new Set<Element>();
 	const pending = new Set<string>();
 	for (const { element, video } of feedVideos(feed)) {
@@ -65,7 +66,7 @@ function scan() {
 			cards.set(element, card);
 		}
 		applySettings(element, card, settings);
-		if (__YOUFILTER_MOCK__ && settings.negativity && !card.attempted && pending.size < BATCH_SIZE) pending.add(card.title);
+		if (settings.negativity && !card.attempted && pending.size < BATCH_SIZE) pending.add(card.title);
 	}
 	for (const element of cards.keys()) {
 		if (found.has(element)) continue;

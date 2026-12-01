@@ -24,9 +24,13 @@
 
 ## Local revival build
 
-Use Node.js 24. Run `npm ci`, `npm run typecheck`, and `npm test`. The tests run the built mock extension against YouTube DOM fixtures and exercise the Jev benchmark through a simulated HTTP response.
+Use Node.js 24. Run `npm ci`, `npm run typecheck`, and `npm test`. The tests exercise the production, mock, and pilot builds against YouTube DOM fixtures and exercise the Jev benchmark through a simulated HTTP response.
 
-To try the extension, run `npm run build:mock`, then load `dist-mock/` as an unpacked extension in a Chrome test profile. Refresh any open YouTube tabs. The mock uses a short keyword list to exercise filtering. Its results are specific to local testing. Try home and watch-page navigation, scrolling, and both popup switches. `npm run build` produces `dist/`, which runs Shorts filtering locally and leaves negativity decisions unavailable until a provider is configured.
+To try the mock extension, run `npm run build:mock`, then load `dist-mock/` as an unpacked extension in a Chrome test profile. Refresh any open YouTube tabs. The mock uses a short keyword list to exercise filtering. Try home and watch-page navigation, scrolling, and both popup switches.
+
+`npm run build` produces the regular-user build in `dist/`. It filters Shorts locally and displays that negative video filtering is currently unavailable. The package has no API host permission and omits the developer scoring tools. It reads the v0.2 Shorts preference and preserves saved negativity settings when users toggle Shorts. Automatic negativity filtering remains in development.
+
+To smoke-test this build, load `dist/` in a Chrome test profile and refresh a YouTube Home or watch tab that has a Shorts shelf. Turn **Hide Shorts** off and on and confirm the shelf updates immediately. Reopen the popup to verify it remembers the setting. Run the hosted pilot separately when testing scores.
 
 The [revival plan](project-plan.html) tracks the remaining work. To run the live Jev benchmark, set `TYPESAFE_API_KEY` in your local environment or the git-ignored `.env.local` file and run `npm run eval:jev -- calibration 0.8`. The command sends only the synthetic calibration titles to TypeSafe and reports accuracy, incomplete answers, latency, rate-limit responses, and token usage by batch size. Review the labels and choose the threshold on calibration results before running `npm run eval:jev -- holdout <threshold>`. Reported IDs correspond to the one-based lines in `eval/titles.tsv`.
 

@@ -77,24 +77,6 @@
       padding: 10px;
       margin-top: 10px;
     }
-    /* Coming Soon */
-    .coming-soon {
-      background: #eee;
-      border: 1px solid #ccc;
-      padding: 10px;
-      padding-top: 0;
-      cursor: not-allowed;
-      opacity: 0.35;
-      margin-block: 8px;
-    }
-    .coming-soon h2 {
-      font-size: .875rem;
-    }
-    .coming-soon input {
-      padding: 5px;
-      width: calc(100% - 20px);
-      cursor: not-allowed;
-    }
     /* Options Section */
     .options-container {
       display: flex;
@@ -119,10 +101,10 @@
   <script type="module" src="./popup.ts"></script>
 </head>
 <body>
-  <h1>YouTube Video Filters:</h1>
-  <hr></hr>
+  <h1>YouTube Video Filters</h1>
+  <hr>
   <main>
-    <!-- Negativity Filter -->
+    <!-- mock:start -->
     <section id="negativity-filter">
       <div class="toggle-switch">
         <h2>Negative Videos:</h2> 
@@ -172,13 +154,9 @@
         </fieldset>
       </form>        
     </section>
-    <section id="custom-filters">
-      <div class="coming-soon">
-        <h2>Custom Filters coming soon</h2> 
-        <input type="text" placeholder="Filter videos with..."/>
-      </div>
-    </section>
+    <!-- mock:end -->
 
+    <!-- pilot:start -->
     <section id="pilot" hidden>
       <h2>Recommendation scoring</h2>
       <p>Score up to 16 recommendation titles in the active YouTube tab. Uncached titles go to <span id="pilot-destination"></span> and TypeSafe. You can then blur or hide flagged cards on this page.</p>
@@ -231,11 +209,16 @@
       </details>
     </section>
 
-    <hr></hr>
+    <!-- pilot:end -->
+
+    <!-- offline:start -->
+    <p>Negative video filtering is currently unavailable.</p>
+    <!-- offline:end -->
+
     <!-- Shorts Filter -->
     <section id="shorts-filter">
       <div class="toggle-switch">
-        <h2>Hide All Shorts:</h2>
+        <h2>Hide Shorts</h2>
         <label class="switch">
           <input type="checkbox" aria-label="Hide Shorts" checked>
           <span class="slider"></span>

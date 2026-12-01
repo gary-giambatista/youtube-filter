@@ -5,7 +5,7 @@
   "main": "popup.js",
   "type": "module",
   "scripts": {
-    "test": "npm run build:mock && npm run build:pilot && node --test",
+    "test": "npm run build && npm run build:mock && npm run build:pilot && node --test",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "build:mock": "vite build --mode mock",

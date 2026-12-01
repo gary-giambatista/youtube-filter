@@ -17,7 +17,21 @@ export default defineConfig(({ mode }) => {
 		build: { outDir: mock || pilot ? `dist-${mode}` : "dist" },
 		plugins: [webExtension({
 			scriptViteConfig: { define },
-			htmlViteConfig: { define },
+			htmlViteConfig: {
+				define,
+				plugins: [{
+					name: "youfilter-popup-build",
+					transformIndexHtml: {
+						order: "pre",
+						handler(html) {
+							return html
+								.replace(/<!-- pilot:start -->([\s\S]*?)<!-- pilot:end -->/g, pilot ? "$1" : "")
+								.replace(/<!-- mock:start -->([\s\S]*?)<!-- mock:end -->/g, mock ? "$1" : "")
+								.replace(/<!-- offline:start -->([\s\S]*?)<!-- offline:end -->/g, mock || pilot ? "" : "$1");
+						},
+					},
+				}],
+			},
 			transformManifest: (manifest) => {
 				if (mock) return { ...manifest, name: "YouFilter.ai (local mock)" };
 				if (pilot) {
