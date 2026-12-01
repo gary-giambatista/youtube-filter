@@ -6,7 +6,7 @@ export const CARDS = "ytd-rich-item-renderer, ytd-compact-video-renderer, yt-loc
 const EXCLUDED = "ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, yt-promoted-card, ytd-radio-renderer, ytd-playlist-renderer";
 const SHORTS = "ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, yt-shorts-lockup-view-model, ytd-reel-item-renderer";
 const SHORTS_LINKS = 'a[href^="/shorts/"], a[href^="https://www.youtube.com/shorts/"]';
-const WATCH_LINKS = 'a[href^="/watch?"], a[href^="https://www.youtube.com/watch?"]';
+export const WATCH_LINKS = 'a[href^="/watch?"], a[href^="https://www.youtube.com/watch?"]';
 const SHELVES = "ytd-reel-shelf-renderer, ytd-rich-shelf-renderer, grid-shelf-view-model, yt-grid-shelf-view-model";
 export const FEED_ELEMENTS = `${CARDS}, ${SHELVES}, ${SHORTS}, ${SHORTS_LINKS}`;
 

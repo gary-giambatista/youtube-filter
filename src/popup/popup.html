@@ -105,6 +105,7 @@
     #pilot h2 { font-size: .95rem; }
     #pilot p { font-size: .78rem; line-height: 1.4; }
     #pilot label { display: block; font-size: .8rem; margin-bottom: .25rem; }
+    #pilot-hover-options { margin-top: .45rem; }
     #pilot input { box-sizing: border-box; width: 100%; padding: .4rem; }
     #pilot-results, #pilot-review-titles { margin: 0; padding-left: 1.25rem; max-height: 245px; overflow: auto; font-size: .8rem; }
     #pilot-results li, #pilot-review-titles li { padding: .35rem .25rem .35rem 0; overflow-wrap: anywhere; }
@@ -180,12 +181,13 @@
 
     <section id="pilot" hidden>
       <h2>Recommendation scoring</h2>
-      <p>Score up to 16 recommendation titles in the active YouTube tab. Uncached titles go to <span id="pilot-destination"></span> and TypeSafe. Videos stay visible.</p>
+      <p>Score up to 16 recommendation titles in the active YouTube tab. Uncached titles go to <span id="pilot-destination"></span> and TypeSafe. You can then blur or hide flagged cards on this page.</p>
       <form>
         <label for="pilot-token">Pilot token</label>
         <input type="password" id="pilot-token" autocomplete="off" maxlength="256" required>
         <button type="submit" disabled>Score recommendations</button>
       </form>
+      <button id="pilot-simulate" type="button" disabled>Simulate negative results</button>
       <p id="pilot-status" role="status"></p>
       <div id="pilot-match-preview" hidden>
         <label for="pilot-match-strength">Match strength preview</label>
@@ -195,7 +197,22 @@
           <option value="strong">Strong</option>
         </select>
         <p id="pilot-match-criteria"></p>
+        <label for="pilot-preview-effect">Flagged cards</label>
+        <select id="pilot-preview-effect">
+          <option value="blur" selected>Blur</option>
+          <option value="hide">Hide completely</option>
+        </select>
+        <div id="pilot-hover-options">
+          <label for="pilot-hover-mode">Hover previews on blurred cards</label>
+          <select id="pilot-hover-mode">
+            <option value="blur" selected>Blur</option>
+            <option value="show">Show normally</option>
+          </select>
+        </div>
+        <button id="pilot-preview-apply" type="button" disabled>Blur flagged titles</button>
       </div>
+      <button id="pilot-preview-clear" type="button" hidden>Clear page preview</button>
+      <p id="pilot-preview-status" role="status"></p>
       <ul id="pilot-results" aria-label="Recommendation scores"></ul>
       <details id="pilot-metrics">
         <summary>Scoring metrics</summary>

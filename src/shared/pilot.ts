@@ -1,4 +1,5 @@
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "./jev.ts";
+import { readNegativityStrength, type NegativityStrength } from "./negativity.ts";
 
 export const LOCAL_PILOT_ORIGIN = "http://127.0.0.1:8787";
 export const PILOT_SCORE_PATH = "/v1/score";
@@ -6,11 +7,48 @@ export const PILOT_BATCH_SIZE = 16;
 export const PILOT_TOKEN_KEY = "youfilterPilotToken";
 export const PILOT_COLLECT = "youfilterPilotCollect";
 export const PILOT_SCORE = "youfilterPilotScore";
+export const PILOT_PREVIEW_CAPTURE = "youfilterPilotPreviewCapture";
+export const PILOT_PREVIEW_APPLY = "youfilterPilotPreviewApply";
+export const PILOT_PREVIEW_UPDATE = "youfilterPilotPreviewUpdate";
+export const PILOT_PREVIEW_CLEAR = "youfilterPilotPreviewClear";
+export const PILOT_PREVIEW_STATE = "youfilterPilotPreviewState";
+
+export type PilotPreviewEffect = "blur" | "hide";
+export const PILOT_HOVER_MODE_KEY = "youfilterPilotHoverMode";
+export type PilotHoverMode = "blur" | "show";
+
+export function readPilotHoverMode(value: unknown): PilotHoverMode {
+	return value === "show" ? "show" : "blur";
+}
 
 export type PilotRow = {
 	title: string;
 	score?: { negativity: number; context: number };
 };
+
+export type PilotPreviewOptions = {
+	effect: PilotPreviewEffect;
+	hover: PilotHoverMode;
+	strength: NegativityStrength;
+};
+
+export type PilotPreviewState = {
+	id: string;
+	rows: readonly PilotRow[];
+	simulated: boolean;
+	options: PilotPreviewOptions;
+	count: number;
+};
+
+export function readPilotPreviewOptions(value: unknown): PilotPreviewOptions | undefined {
+	if (!value || typeof value !== "object" || !("effect" in value)
+		|| (value.effect !== "blur" && value.effect !== "hide")) return;
+	return {
+		effect: value.effect,
+		hover: readPilotHoverMode("hover" in value ? value.hover : undefined),
+		strength: readNegativityStrength("strength" in value ? value.strength : undefined),
+	};
+}
 
 export type PilotResponse = { rows: PilotRow[]; cachedCount: number; retryAt?: number } | { error: "token" | "unavailable" };
 
@@ -33,6 +71,24 @@ export function readPilotTitles(value: unknown): string[] | undefined {
 
 function isProbability(value: unknown): value is number {
 	return typeof value === "number" && value >= 0 && value <= 1;
+}
+
+export function readPilotPreviewRows(value: unknown): PilotRow[] | undefined {
+	if (!Array.isArray(value) || value.length > PILOT_BATCH_SIZE) return;
+	const rows: PilotRow[] = [];
+	for (const row of value as unknown[]) {
+		if (!row || typeof row !== "object" || !("title" in row) || typeof row.title !== "string"
+			|| !row.title || row.title.length > 500) return;
+		const score = "score" in row ? row.score : undefined;
+		if (score === undefined) {
+			rows.push({ title: row.title });
+		} else {
+			if (!score || typeof score !== "object" || !("negativity" in score) || !isProbability(score.negativity)
+				|| !("context" in score) || !isProbability(score.context)) return;
+			rows.push({ title: row.title, score: { negativity: score.negativity, context: score.context } });
+		}
+	}
+	return rows;
 }
 
 export function readPilotRows(payload: unknown, items: { id: string; title: string }[]): PilotRow[] | undefined {

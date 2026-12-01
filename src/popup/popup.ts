@@ -1,8 +1,9 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
-import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_SCORE, PILOT_TOKEN_KEY, type PilotResponse } from "../shared/pilot";
+import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotHoverMode, type PilotResponse } from "../shared/pilot";
+import { NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { refreshPilotMetrics } from "./pilotMetrics";
-import { collectPilotTitles, initializePilotReview, rememberScoredTitles } from "./pilotReview";
-import { initializePilotScorePreview } from "./pilotScorePreview";
+import { initializePilotReview, rememberScoredTitles } from "./pilotReview";
+import { capturePilotPreview, initializePilotScorePreview } from "./pilotScorePreview";
 
 declare const __YOUFILTER_PILOT__: boolean;
 declare const __YOUFILTER_PILOT_ORIGIN__: string;
@@ -25,11 +26,12 @@ async function initializePilot() {
 	const form = section?.querySelector("form");
 	const tokenField = section?.querySelector<HTMLInputElement>("#pilot-token");
 	const button = form?.querySelector("button");
+	const simulate = section?.querySelector<HTMLButtonElement>("#pilot-simulate");
 	const status = section?.querySelector("#pilot-status");
 	const list = section?.querySelector("#pilot-results");
 	const metrics = section?.querySelector("#pilot-metrics-values");
 	const destination = section?.querySelector("#pilot-destination");
-	if (!section || !form || !tokenField || !button || !status || !list || !destination) return;
+	if (!section || !form || !tokenField || !button || !simulate || !status || !list || !destination) return;
 	for (const selector of ["#negativity-filter", "#custom-filters"]) {
 		const element = document.querySelector<HTMLElement>(selector);
 		if (element) element.hidden = true;
@@ -39,30 +41,49 @@ async function initializePilot() {
 	const workerName = local ? "local Worker" : "hosted Worker";
 	section.hidden = false;
 	const refreshReview = initializePilotReview(section);
-	const showScores = initializePilotScorePreview(section, list);
+	const { showScores, restore } = initializePilotScorePreview(section, list);
+	const hover = section.querySelector<HTMLSelectElement>("#pilot-hover-mode");
+	if (hover) {
+		const preferences: Record<string, unknown> = await chrome.storage.local.get(PILOT_HOVER_MODE_KEY).catch(() => ({}));
+		hover.value = readPilotHoverMode(preferences[PILOT_HOVER_MODE_KEY]);
+		hover.addEventListener("change", () => {
+			void chrome.storage.local.set({ [PILOT_HOVER_MODE_KEY]: readPilotHoverMode(hover.value) }).catch(() => {});
+		});
+	}
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
 	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
 	if (metrics) await refreshPilotMetrics(metrics);
-	button.disabled = false;
-	form.addEventListener("submit", async (event) => {
-		event.preventDefault();
+	await restore();
+	button.disabled = simulate.disabled = false;
+	const runScoring = async (mode: "live" | "simulated") => {
 		if (button.disabled) return;
 		showScores([]);
-		const token = tokenField.value.trim();
-		if (!isPilotToken(token)) {
+		const token = mode === "live" ? tokenField.value.trim() : undefined;
+		if (token !== undefined && !isPilotToken(token)) {
 			status.textContent = "Enter a valid pilot token.";
 			return;
 		}
-		button.disabled = true;
+		button.disabled = simulate.disabled = true;
 		status.textContent = "Finding recommendations…";
 		try {
-			const titles = await collectPilotTitles();
-			if (!titles) {
+			const capture = await capturePilotPreview();
+			if (!capture) {
 				status.textContent = "Open or refresh a YouTube home or watch page.";
 				return;
 			}
+			const { titles } = capture;
 			if (!titles.length) {
 				status.textContent = "No recommendations found on this page yet.";
+				return;
+			}
+			if (token === undefined) {
+				const { weak, normal, strong } = NEGATIVITY_MATCH_STRENGTHS;
+				const examples = [weak, normal, strong];
+				showScores(titles.map((title, index) => ({
+					title,
+					score: { negativity: examples[index] ?? 0.1, context: index < examples.length ? 0.1 : 0.8 },
+				})), capture, true);
+				status.textContent = `Simulated scores for ${titles.length} recommendation${titles.length === 1 ? "" : "s"}.`;
 				return;
 			}
 			await chrome.storage.session.set({ [PILOT_TOKEN_KEY]: token });
@@ -85,14 +106,19 @@ async function initializePilot() {
 			} else {
 				status.textContent = summary;
 			}
-			showScores(response.rows);
+			showScores(response.rows, capture);
 		} catch {
-			status.textContent = "Scoring unavailable. Try again.";
+			status.textContent = mode === "live" ? "Scoring unavailable. Try again." : "Simulation unavailable. Try again.";
 		} finally {
-			if (metrics) await refreshPilotMetrics(metrics);
-			button.disabled = false;
+			if (mode === "live" && metrics) await refreshPilotMetrics(metrics);
+			button.disabled = simulate.disabled = false;
 		}
+	};
+	form.addEventListener("submit", (event) => {
+		event.preventDefault();
+		void runScoring("live");
 	});
+	simulate.addEventListener("click", () => { void runScoring("simulated"); });
 }
 
 async function saveSettings(settings: Settings) {

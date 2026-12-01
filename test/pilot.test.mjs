@@ -12,7 +12,7 @@ import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
-import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_COLLECT, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
+import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_COLLECT, PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
 import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
 import { createWorker } from "../worker/index.ts";
 
@@ -84,8 +84,12 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 		page.window.close();
 		for (const popup of popupWindows) popup.close();
 	});
+	const localValues = {};
 	const storage = {
-		local: { get: async () => ({}) },
+		local: {
+			get: async () => structuredClone(localValues),
+			set: async (values) => { Object.assign(localValues, structuredClone(values)); },
+		},
 		onChanged: { addListener: () => {} },
 	};
 	const sessionValues = {};
@@ -201,9 +205,38 @@ test("the pilot skips unsupported YouTube pages without making a request", async
 	assert.match(popup.querySelector("#pilot-status").textContent, /No recommendations found/);
 });
 
-test("pilot preview switches cutoffs without rescoring and honors the ordinary context limit", async (t) => {
+test("the pilot simulates tiered results and applies blur without using credentials or scoring storage", async (t) => {
+	let requests = 0;
+	const { page, popup, session } = setup(t, async () => {
+		requests++;
+		return new Response(null, { status: 503 });
+	}, 4);
+	const simulate = popup.querySelector("#pilot-simulate");
+	await waitFor(() => !simulate.disabled);
+	assert.equal(popup.querySelector("#pilot-token").value, "");
+	simulate.click();
+	await waitFor(() => !simulate.disabled);
+	assert.equal(popup.querySelector("#pilot-status").textContent, "Simulated scores for 4 recommendations.");
+
+	const strength = popup.querySelector("#pilot-match-strength");
+	const flagCount = () => [...popup.querySelectorAll("#pilot-results small")]
+		.filter(({ textContent }) => textContent.endsWith("Would flag")).length;
+	assert.equal(flagCount(), 2);
+	for (const [mode, expected] of [["weak", 1], ["strong", 3]]) {
+		strength.value = mode;
+		strength.dispatchEvent(new popup.defaultView.Event("change"));
+		assert.equal(flagCount(), expected);
+	}
+	assert.equal(page.document.querySelectorAll(".yt-pilot-preview-blur").length, 0);
+	popup.querySelector("#pilot-preview-apply").click();
+	await waitFor(() => page.document.querySelectorAll(".yt-pilot-preview-blur").length === 3);
+	assert.equal(requests, 0);
+	assert.deepEqual(await session.get(), {});
+});
+
+test("pilot preview switches cutoffs and can apply and clear a local blur without another request", async (t) => {
 	let workerCalls = 0;
-	const { page, popup } = setup(t, async () => {
+	const { page, popup, openPopup } = setup(t, async () => {
 		workerCalls++;
 		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: [
 			{ id: "t1", status: "ok", negativeProbability: 0.95, contextProbability: 0.59 },
@@ -233,6 +266,268 @@ test("pilot preview switches cutoffs without rescoring and honors the ordinary c
 	assert.equal(workerCalls, 1);
 	assert.match(popup.querySelector("#pilot-metrics-values").textContent, /Worker requests attempted1/);
 	assert.equal(page.document.querySelectorAll('[class*="yt-neg-filter-on"]').length, 0);
+
+	popup.querySelector("#pilot-preview-apply").click();
+	const blurred = () => [...page.document.querySelectorAll(".yt-pilot-preview-blur")].map((card) => card.querySelector("a").textContent);
+	await waitFor(() => blurred().length === 3);
+	assert.deepEqual(blurred(), ["Pilot title 0", "Pilot title 1", "Pilot title 2"]);
+	assert.equal(popup.querySelector("#pilot-preview-status").textContent, "Blurred 3 flagged titles on this page.");
+
+	const reveal = page.document.querySelector(".yt-pilot-preview-show");
+	assert.equal(reveal.textContent, "Show this video");
+	reveal.click();
+	assert.deepEqual(blurred(), ["Pilot title 1", "Pilot title 2"]);
+	assert.equal(page.document.activeElement.textContent, "Pilot title 0");
+
+	strength.value = "weak";
+	strength.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => blurred().length === 0);
+	assert.equal(popup.querySelector("#pilot-preview-clear").hidden, false);
+	strength.value = "strong";
+	strength.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => popup.querySelector("#pilot-preview-status").textContent === "Blurred 2 flagged titles on this page.");
+	assert.deepEqual(blurred(), ["Pilot title 1", "Pilot title 2"]);
+	popup.querySelector("#pilot-simulate").click();
+	await waitFor(() => popup.querySelector("#pilot-status").textContent.startsWith("Simulated scores"));
+	const reopened = openPopup();
+	await waitFor(() => !reopened.querySelector("#pilot-preview-clear").hidden);
+	const reopenedStrength = reopened.querySelector("#pilot-match-strength");
+	const reopenedEffect = reopened.querySelector("#pilot-preview-effect");
+	const hidden = () => [...page.document.querySelectorAll(".yt-pilot-preview-hide")].map((card) => card.querySelector("a").textContent);
+	assert.equal(reopenedStrength.value, "strong");
+	reopenedEffect.value = "hide";
+	reopenedEffect.dispatchEvent(new reopened.defaultView.Event("change"));
+	await waitFor(() => hidden().length === 2);
+	assert.deepEqual(hidden(), ["Pilot title 1", "Pilot title 2"]);
+	assert.equal(blurred().length, 0);
+	reopenedStrength.value = "normal";
+	reopenedStrength.dispatchEvent(new reopened.defaultView.Event("change"));
+	reopenedEffect.value = "blur";
+	reopenedEffect.dispatchEvent(new reopened.defaultView.Event("change"));
+	reopenedStrength.value = "strong";
+	reopenedStrength.dispatchEvent(new reopened.defaultView.Event("change"));
+	await waitFor(() => blurred().length === 2 && !reopened.querySelector("#pilot-preview-clear").disabled);
+	assert.deepEqual(blurred(), ["Pilot title 1", "Pilot title 2"]);
+	assert.equal(hidden().length, 0);
+	reopened.querySelector("#pilot-preview-clear").click();
+	await waitFor(() => blurred().length === 0);
+	assert.equal(reopened.querySelector("#pilot-preview-status").textContent, "Page preview cleared.");
+	assert.equal(reopened.querySelector("#pilot-preview-clear").hidden, true);
+	assert.equal(workerCalls, 1);
+	reopenedStrength.value = "normal";
+	reopenedStrength.dispatchEvent(new reopened.defaultView.Event("change"));
+	assert.equal(blurred().length, 0);
+	assert.equal(reopened.querySelector("#pilot-preview-apply").hidden, false);
+	reopened.querySelector("#pilot-preview-apply").click();
+	await waitFor(() => reopened.querySelector("#pilot-preview-status").textContent === "Blurred 1 flagged title on this page.");
+	assert.deepEqual(blurred(), ["Pilot title 1"]);
+
+	const feed = page.document.querySelector("ytd-rich-grid-renderer");
+	feed.replaceWith(feed.cloneNode(true));
+	await score(reopened, "test-pilot-token");
+	assert.equal(workerCalls, 2);
+	reopenedStrength.value = "strong";
+	reopenedStrength.dispatchEvent(new reopened.defaultView.Event("change"));
+	reopened.querySelector("#pilot-preview-apply").click();
+	await waitFor(() => blurred().length === 2);
+	assert.deepEqual(blurred(), ["Pilot title 1", "Pilot title 2"]);
+	assert.equal(workerCalls, 2);
+});
+
+test("pilot blur skips reused cards and clears when the YouTube route changes", async (t) => {
+	const { page, popup } = setup(t, async () => Response.json({
+		model: JEV_MODEL,
+		rubric: JEV_CONTEXT_RUBRIC,
+		results: ["t1", "t2"].map((id) => ({ id, status: "ok", negativeProbability: 0.97, contextProbability: 0.2 })),
+	}), 2, "/watch?v=123456789ab");
+	await score(popup, "test-pilot-token");
+	const [first, second] = page.document.querySelectorAll("yt-lockup-view-model");
+	first.querySelector("a").href = "/watch?v=12345678900";
+	popup.querySelector("#pilot-preview-apply").click();
+	await waitFor(() => second.classList.contains("yt-pilot-preview-blur"));
+	assert.equal(first.classList.contains("yt-pilot-preview-blur"), false);
+
+	page.history.pushState(null, "", "/watch?v=12345678901");
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	await waitFor(() => !second.classList.contains("yt-pilot-preview-blur"));
+	const strength = popup.querySelector("#pilot-match-strength");
+	strength.value = "weak";
+	strength.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => /page changed/.test(popup.querySelector("#pilot-preview-status").textContent));
+	assert.equal(page.document.querySelectorAll(".yt-pilot-preview-blur, .yt-pilot-preview-show").length, 0);
+});
+
+test("pilot hover modes cover the matching detached player and keep clear previews local to the card", async (t) => {
+	let calls = 0;
+	const { page, openPopup } = setup(t, async () => {
+		calls++;
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: [
+			{ id: "t1", status: "ok", negativeProbability: 0.97, contextProbability: 0.2 },
+			{ id: "t2", status: "ok", negativeProbability: 0.1, contextProbability: 0.2 },
+		] });
+	}, 2);
+	const [flagged, kept] = page.document.querySelectorAll("ytd-rich-item-renderer");
+	const rect = () => new page.DOMRect(0, 0, 200, 120);
+	flagged.getBoundingClientRect = rect;
+	const hover = (target) => target.dispatchEvent(new page.MouseEvent("pointerover", { bubbles: true }));
+	const external = page.document.createElement("ytd-video-preview");
+	external.getBoundingClientRect = rect;
+	const unrelated = page.document.createElement("video-preview-container");
+	unrelated.setAttribute("data-video-id", "00000000001");
+	unrelated.getBoundingClientRect = rect;
+	const main = page.document.createElement("div");
+	main.id = "player-container-inner";
+	const player = page.document.createElement("video-preview-container");
+	player.getBoundingClientRect = rect;
+	main.append(player);
+	const inlineWrapper = page.document.createElement("div");
+	const inline = page.document.createElement("video");
+	inline.getBoundingClientRect = rect;
+	inlineWrapper.append(inline);
+	flagged.append(inlineWrapper);
+
+	await page.chrome.storage.local.set({ [PILOT_HOVER_MODE_KEY]: "hide" });
+	const popup = openPopup();
+	const mode = popup.querySelector("#pilot-hover-mode");
+	const apply = popup.querySelector("#pilot-preview-apply");
+	await score(popup, "test-pilot-token");
+	assert.deepEqual(Array.from(mode.options, ({ value }) => value), ["blur", "show"]);
+	assert.equal(mode.value, "blur");
+	apply.click();
+	await waitFor(() => flagged.classList.contains("yt-pilot-preview-blur"));
+	hover(flagged);
+	page.document.body.append(external, unrelated, main);
+	await waitFor(() => external.classList.contains("yt-pilot-hover-blur"));
+	assert.equal(unrelated.classList.contains("yt-pilot-hover-blur"), false);
+	assert.equal(player.classList.contains("yt-pilot-hover-blur"), false);
+	hover(external);
+	assert.equal(external.classList.contains("yt-pilot-hover-blur"), true);
+	hover(kept);
+	assert.equal(external.classList.contains("yt-pilot-hover-blur"), false);
+	hover(flagged);
+
+	mode.value = "show";
+	mode.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => inline.classList.contains("yt-pilot-hover-clear"));
+	assert.equal(inlineWrapper.classList.contains("yt-pilot-hover-clear-path"), true);
+	assert.equal(external.classList.contains("yt-pilot-hover-blur"), false);
+
+	const reopened = openPopup();
+	await waitFor(() => !reopened.querySelector("#pilot form button").disabled);
+	const reopenedMode = reopened.querySelector("#pilot-hover-mode");
+	assert.equal(reopenedMode.value, "show");
+	reopenedMode.value = "blur";
+	reopenedMode.dispatchEvent(new reopened.defaultView.Event("change"));
+	await waitFor(() => external.classList.contains("yt-pilot-hover-blur"));
+	assert.equal(inline.classList.contains("yt-pilot-hover-clear"), false);
+	assert.equal(inlineWrapper.classList.contains("yt-pilot-hover-clear-path"), false);
+	flagged.querySelector(".yt-pilot-preview-show").click();
+	assert.equal(external.classList.contains("yt-pilot-hover-blur"), false);
+	assert.equal((await page.chrome.storage.local.get(PILOT_HOVER_MODE_KEY))[PILOT_HOVER_MODE_KEY], "blur");
+	assert.equal(calls, 1);
+});
+
+test("blur covers the thumbnail even when an unrecognized player sits outside the card", async (t) => {
+	const { page, popup } = setup(t, () => assert.fail("The simulation must stay local."), 3);
+	const [flagged, , kept] = page.document.querySelectorAll("ytd-rich-item-renderer");
+	const thumbnail = page.document.createElement("yt-thumbnail-view-model");
+	let position = new page.DOMRect(20, 70, 240, 130);
+	thumbnail.getBoundingClientRect = () => position;
+	flagged.prepend(thumbnail);
+	const header = page.document.createElement("ytd-masthead");
+	header.getBoundingClientRect = () => new page.DOMRect(0, 0, 900, 45);
+	page.document.body.prepend(header);
+
+	const detached = page.document.createElement("unrecognized-hover-player");
+	page.document.body.append(detached);
+	const simulate = popup.querySelector("#pilot-simulate");
+	const apply = popup.querySelector("#pilot-preview-apply");
+	const cover = () => page.document.querySelector(".yt-pilot-thumbnail-blur");
+	await waitFor(() => !simulate.disabled);
+	simulate.click();
+	await waitFor(() => !apply.disabled);
+	apply.click();
+	await waitFor(cover);
+	assert.equal(cover().style.top, "70px");
+	assert.equal(cover().style.width, "240px");
+	detached.dispatchEvent(new page.MouseEvent("pointerover", { bubbles: true }));
+	kept.dispatchEvent(new page.MouseEvent("pointerover", { bubbles: true }));
+	assert.ok(cover(), "The thumbnail blur must survive pointer retargeting");
+	assert.equal(page.document.querySelectorAll(".yt-pilot-thumbnail-blur").length, 1);
+
+	position = new page.DOMRect(20, 20, 240, 130);
+	const reveal = flagged.querySelector(".yt-pilot-preview-show");
+	reveal.getBoundingClientRect = () => new page.DOMRect(28, 117, 110, 28);
+	page.document.dispatchEvent(new page.Event("scroll"));
+	await waitFor(() => cover()?.style.top === "45px");
+	assert.equal(cover().style.height, "105px");
+	assert.match(cover().getAttribute("style"), /clip-path:polygon\(evenodd/);
+
+	const mode = popup.querySelector("#pilot-hover-mode");
+	mode.value = "show";
+	mode.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => !apply.disabled && !cover());
+	mode.value = "blur";
+	mode.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(cover);
+	flagged.querySelector(".yt-pilot-preview-show").click();
+	assert.equal(cover(), null);
+});
+
+test("the hidden-card count tracks the current page and Show restores only remaining hidden cards", async (t) => {
+	let workerCalls = 0;
+	const { page, popup } = setup(t, async () => {
+		workerCalls++;
+		return Response.json({
+			model: JEV_MODEL,
+			rubric: JEV_CONTEXT_RUBRIC,
+			results: ["t1", "t2"].map((id) => ({
+				id, status: "ok", negativeProbability: 0.97, contextProbability: 0.2,
+			})),
+		});
+	}, 3, "/watch?v=123456789ab");
+	const hidden = () => page.document.querySelectorAll(".yt-pilot-preview-hide");
+	const panel = () => page.document.querySelector(".yt-pilot-preview-recovery");
+	const effect = popup.querySelector("#pilot-preview-effect");
+	const apply = popup.querySelector("#pilot-preview-apply");
+	await score(popup, "test-pilot-token");
+	effect.value = "hide";
+	effect.dispatchEvent(new popup.defaultView.Event("change"));
+	assert.equal(apply.textContent, "Hide flagged titles");
+
+	apply.click();
+	await waitFor(() => hidden().length === 2);
+	assert.equal(panel().querySelector("[role=status]").textContent, "2 hidden");
+	assert.equal(panel().querySelector("button").getAttribute("aria-label"), "Show 2 hidden videos");
+	assert.equal(page.document.querySelectorAll(".yt-pilot-preview-show").length, 0);
+
+	const [first, second] = hidden();
+	first.querySelector("a").href = "/watch?v=12345678900";
+	await waitFor(() => hidden().length === 1);
+	assert.equal(panel().querySelector("[role=status]").textContent, "1 hidden");
+	panel().querySelector("button").click();
+	assert.equal(hidden().length, 0);
+	assert.equal(panel(), null);
+	assert.equal(page.document.activeElement, second.querySelector("a"));
+
+	const strength = popup.querySelector("#pilot-match-strength");
+	strength.value = "weak";
+	strength.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => /No flagged cards left/.test(popup.querySelector("#pilot-preview-status").textContent));
+	assert.equal(hidden().length, 0);
+	assert.equal(workerCalls, 1);
+
+	page.history.pushState(null, "", "/watch?v=12345678901");
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	await score(popup, "test-pilot-token");
+	apply.click();
+	await waitFor(() => hidden().length === 2);
+	assert.equal(panel().querySelector("[role=status]").textContent, "2 hidden");
+
+	page.history.pushState(null, "", "/watch?v=12345678902");
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	await waitFor(() => panel() === null);
+	assert.equal(hidden().length, 0);
 });
 
 test("the hosted pilot build uses one validated HTTPS host and scores through that endpoint", async (t) => {

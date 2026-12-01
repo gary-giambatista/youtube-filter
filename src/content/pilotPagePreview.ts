@@ -1,0 +1,244 @@
+import { PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
+	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotPreviewOptions, readPilotPreviewRows,
+	type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewState } from "../shared/pilot";
+import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
+import { initializePilotHoverPreview } from "./pilotHoverPreview";
+import { initializePilotThumbnailBlur } from "./pilotThumbnailBlur";
+import { extractVideo, feedVideos, findFeed, findShorts, WATCH_LINKS, type Video } from "./youtube";
+
+type Snapshot = { id: string; cards: { element: Element; video: Video }[] };
+type PreviewCard = { video: Video; effect: PilotPreviewEffect; button?: HTMLButtonElement };
+type ActivePreview = Omit<PilotPreviewState, "id" | "count"> & { snapshot: Snapshot };
+const blurClass = "yt-pilot-preview-blur";
+const hideClass = "yt-pilot-preview-hide";
+
+function collectCards(feed: Element | undefined) {
+	const near = new Map<string, Snapshot["cards"][number]>();
+	const above = new Map<string, Snapshot["cards"][number]>();
+	if (!feed) return [];
+	const shorts = findShorts(feed);
+	for (const card of feedVideos(feed)) {
+		if (shorts.has(card.element)) continue;
+		const group = card.element.getBoundingClientRect().bottom < 0 ? above : near;
+		if (group.size < PILOT_BATCH_SIZE && !group.has(card.video.title)) group.set(card.video.title, card);
+		if (near.size >= PILOT_BATCH_SIZE) break;
+	}
+	for (const [title, card] of above) {
+		if (!near.has(title)) near.set(title, card);
+	}
+	return [...near.values()].slice(0, PILOT_BATCH_SIZE);
+}
+
+function sameVideo(video: Video | undefined, captured: Video) {
+	return video?.id === captured.id && video.title === captured.title;
+}
+
+export function initializePilotPagePreview() {
+	let activeFeed: Element | undefined;
+	let activeRoute = "";
+	let snapshot: Snapshot | undefined;
+	let lastAppliedSnapshot: Snapshot | undefined;
+	let activePreview: ActivePreview | undefined;
+	let hoverMode: PilotHoverMode = "blur";
+	const displayed = new Map<Element, PreviewCard>();
+	const revealed = new Set<string>();
+	let recovery: { panel: HTMLElement; label: HTMLElement; button: HTMLButtonElement } | undefined;
+	const hover = initializePilotHoverPreview((element) => {
+		const card = displayed.get(element);
+		if (card?.effect === "blur" && stillMatches(element, card.video)) return card.video;
+	});
+	const updateThumbnailCovers = initializePilotThumbnailBlur();
+
+	function syncThumbnailCovers() {
+		updateThumbnailCovers(hoverMode === "blur"
+			? [...displayed].filter(([, card]) => card.effect === "blur").map(([element]) => element)
+			: []);
+	}
+
+	function removePreview(element: Element, card: PreviewCard) {
+		element.classList.remove(blurClass, hideClass);
+		card.button?.remove();
+		displayed.delete(element);
+	}
+
+	function reveal(element: Element, card: PreviewCard) {
+		revealed.add(card.video.id);
+		removePreview(element, card);
+		if (card.effect === "blur") {
+			hover.refresh();
+			syncThumbnailCovers();
+		}
+	}
+
+	function updateRecovery() {
+		const hidden = [...displayed.values()].filter(({ effect }) => effect === "hide").length;
+		if (!hidden) {
+			recovery?.panel.remove();
+			recovery = undefined;
+			return;
+		}
+		if (!recovery) {
+			const panel = document.createElement("div");
+			panel.className = "yt-pilot-preview-recovery";
+			const label = document.createElement("span");
+			label.setAttribute("role", "status");
+			const button = document.createElement("button");
+			button.type = "button";
+			button.textContent = "Show";
+			button.addEventListener("click", () => {
+				synchronize(findFeed(location.pathname), location.pathname + location.search);
+				let firstRestored: Element | undefined;
+				for (const [element, card] of displayed) {
+					if (card.effect !== "hide") continue;
+					firstRestored ??= element;
+					reveal(element, card);
+				}
+				updateRecovery();
+				firstRestored?.querySelector<HTMLAnchorElement>(WATCH_LINKS)?.focus({ preventScroll: true });
+			});
+			panel.append(label, button);
+			recovery = { panel, label, button };
+		}
+		const count = `${hidden} hidden`;
+		if (recovery.label.textContent !== count) {
+			recovery.label.textContent = count;
+			recovery.button.setAttribute("aria-label", `Show ${hidden} hidden video${hidden === 1 ? "" : "s"}`);
+		}
+		if (!recovery.panel.isConnected) document.body.append(recovery.panel);
+	}
+
+	function clearPreviews() {
+		for (const [element, card] of displayed) removePreview(element, card);
+		hover.refresh();
+		syncThumbnailCovers();
+		updateRecovery();
+	}
+
+	function stillMatches(element: Element, video: Video) {
+		return activeFeed?.contains(element) && sameVideo(extractVideo(element), video);
+	}
+
+	function synchronize(feed: Element | undefined, route: string) {
+		if (feed !== activeFeed || route !== activeRoute) {
+			if (route !== activeRoute) revealed.clear();
+			activeFeed = feed;
+			activeRoute = route;
+			snapshot = undefined;
+			lastAppliedSnapshot = undefined;
+			activePreview = undefined;
+			clearPreviews();
+			return;
+		}
+		let removed = false;
+		for (const [element, card] of displayed) {
+			if (!stillMatches(element, card.video)) {
+				removePreview(element, card);
+				removed = true;
+			} else if (card.button && !element.contains(card.button)) {
+				element.append(card.button);
+			}
+		}
+		if (removed) hover.refresh();
+		syncThumbnailCovers();
+		updateRecovery();
+	}
+
+	function applyPreview(element: Element, video: Video, effect: PilotPreviewEffect) {
+		const card: PreviewCard = { video, effect };
+		displayed.set(element, card);
+		element.classList.add(effect === "blur" ? blurClass : hideClass);
+		if (effect === "hide") return;
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = "yt-pilot-preview-show";
+		button.textContent = "Show this video";
+		button.setAttribute("aria-label", `Show video titled ${video.title}`);
+		button.addEventListener("click", (event) => {
+			event.preventDefault();
+			event.stopPropagation();
+			synchronize(findFeed(location.pathname), location.pathname + location.search);
+			if (displayed.get(element) !== card) return;
+			reveal(element, card);
+			element.querySelector<HTMLAnchorElement>(WATCH_LINKS)?.focus({ preventScroll: true });
+		});
+		card.button = button;
+		element.append(button);
+	}
+
+	function renderPreview(preview: ActivePreview) {
+		const { effect, hover: mode, strength } = preview.options;
+		const threshold = NEGATIVITY_MATCH_STRENGTHS[strength];
+		const flagged = new Set(preview.rows.filter(({ score }) =>
+			matchesNegativity(score?.negativity, score?.context, threshold)).map(({ title }) => title));
+		const wanted = new Map<Element, Video>();
+		for (const { element, video } of preview.snapshot.cards) {
+			if (flagged.has(video.title) && !revealed.has(video.id) && stillMatches(element, video)) wanted.set(element, video);
+		}
+		for (const [element, card] of displayed) {
+			if (card.effect !== effect || !wanted.has(element)) removePreview(element, card);
+		}
+		for (const [element, video] of wanted) {
+			if (!displayed.has(element)) applyPreview(element, video, effect);
+		}
+		hoverMode = mode;
+		hover.setMode(hoverMode);
+		syncThumbnailCovers();
+		updateRecovery();
+		return displayed.size;
+	}
+
+	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+		if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
+		const type = message && typeof message === "object" && "type" in message ? message.type : message;
+		if (type !== PILOT_COLLECT && type !== PILOT_PREVIEW_CAPTURE && type !== PILOT_PREVIEW_STATE
+			&& type !== PILOT_PREVIEW_CLEAR && type !== PILOT_PREVIEW_APPLY && type !== PILOT_PREVIEW_UPDATE) return;
+		synchronize(findFeed(location.pathname), location.pathname + location.search);
+		switch (type) {
+			case PILOT_COLLECT:
+				sendResponse(collectCards(activeFeed).map(({ video }) => video.title));
+				return;
+			case PILOT_PREVIEW_CAPTURE: {
+				snapshot = { id: crypto.randomUUID(), cards: collectCards(activeFeed) };
+				sendResponse({ id: snapshot.id, titles: snapshot.cards.map(({ video }) => video.title) });
+				return;
+			}
+			case PILOT_PREVIEW_STATE:
+				if (activePreview) {
+					const { snapshot: source, options, rows, simulated } = activePreview;
+					sendResponse({ id: source.id, rows, options, simulated, count: displayed.size } satisfies PilotPreviewState);
+				} else {
+					sendResponse(null);
+				}
+				return;
+			case PILOT_PREVIEW_CLEAR:
+				activePreview = undefined;
+				clearPreviews();
+				sendResponse(0);
+				return;
+			case PILOT_PREVIEW_APPLY: {
+				if (!message || typeof message !== "object" || !("id" in message) || typeof message.id !== "string"
+					|| !("options" in message) || !("rows" in message)) return;
+				const source = message.id === snapshot?.id ? snapshot : lastAppliedSnapshot;
+				if (!source || message.id !== source.id) return;
+				const options = readPilotPreviewOptions(message.options);
+				const rows = readPilotPreviewRows(message.rows);
+				const capturedTitles = new Set(source.cards.map(({ video }) => video.title));
+				if (!options || !rows?.length || rows.some(({ title }) => !capturedTitles.has(title))) return;
+				const simulated = "simulated" in message && message.simulated === true;
+				lastAppliedSnapshot = source;
+				activePreview = { snapshot: source, rows, options, simulated };
+				sendResponse(renderPreview(activePreview));
+				return;
+			}
+			case PILOT_PREVIEW_UPDATE: {
+				if (!activePreview || !message || typeof message !== "object" || !("id" in message)
+					|| message.id !== activePreview.snapshot.id || !("options" in message)) return;
+				const options = readPilotPreviewOptions(message.options);
+				if (!options) return;
+				activePreview.options = options;
+				sendResponse(renderPreview(activePreview));
+			}
+		}
+	});
+	return { synchronize };
+}

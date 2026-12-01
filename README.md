@@ -49,7 +49,11 @@ Scoring sends at most 16 deduplicated titles with temporary request IDs to the W
 
 Scoring also records a session-only fingerprint for every title whose score is shown, including a score served from the cache, to protect blind review.
 
-After scoring, use **Match strength preview** to compare Weak (95% negativity), Normal (89%), and Strong (86%). A title must meet the selected negativity cutoff and have ordinary context below 60%. Switching strength updates the decisions for the scores already shown and makes zero extra requests. The control is available in the pilot builds. Automatic hiding still requires fresh blind evaluation.
+Use **Simulate negative results** on a populated YouTube page to test the preview with synthetic scores attached to the current batch. The first card qualifies at every strength, the second at Normal and Strong, and the third at Strong. This works without a pilot token and keeps the simulated values out of scoring metrics, the cache, and Blind review records.
+
+After scoring, use **Match strength preview** to compare Weak (95% negativity), Normal (89%), and Strong (86%). A title must meet the selected negativity cutoff and have ordinary context below 60%. Choose **Blur** or **Hide completely** under **Flagged cards**, then apply the preview once. Strength, blur or hide, and hover changes then update the current page immediately, including after reopening the popup. Blurred cards have a **Show this video** button. When cards are hidden, use **Show** next to the hidden count at the bottom of the page to restore them. Revealed videos stay visible as you adjust settings on that page. **Clear page preview** restores any remaining affected cards and stops applying changes until you start a new preview. Navigation or refresh resets the preview and reveals. Changing settings uses the same scores and makes zero extra requests.
+
+For blurred cards, choose **Blur** or **Show normally** under **Hover previews on blurred cards**. The pilot remembers your choice and updates any active blur preview on the page. Blur is the default. It covers the flagged thumbnail area even if YouTube renders the hover player outside the card.
 
 An all-cache request uses the existing scores locally. Token revocation takes effect on the next Worker request or when the cached scores expire.
 

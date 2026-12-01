@@ -1,6 +1,6 @@
 import { BATCH_SIZE, CLASSIFY, readDecision, type ClassificationRequest } from "../shared/classification";
-import { PILOT_BATCH_SIZE, PILOT_COLLECT } from "../shared/pilot";
 import { BLUR_LEVELS, readSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
+import { initializePilotPagePreview } from "./pilotPagePreview";
 import { extractVideo, feedVideos, FEED_ELEMENTS, findFeed, findShorts, isRecommendationRoute, SURFACES, type Video } from "./youtube";
 
 declare const __YOUFILTER_MOCK__: boolean;
@@ -19,6 +19,7 @@ let feed: Element | undefined;
 let route = "";
 let frame: number | undefined;
 let inFlight = false;
+const pilotPreview = __YOUFILTER_PILOT__ ? initializePilotPagePreview() : undefined;
 
 function scheduleScan() {
 	frame ??= requestAnimationFrame(scan);
@@ -37,6 +38,7 @@ function scan() {
 
 	const activeFeed = findFeed(location.pathname);
 	const activeRoute = location.pathname + location.search;
+	pilotPreview?.synchronize(activeFeed, activeRoute);
 	if (activeFeed !== feed || activeRoute !== route) {
 		clearFeed();
 		feed = activeFeed;
@@ -122,29 +124,6 @@ void chrome.storage.local.get(SETTINGS_KEY).then(
 	(stored) => { if (!settings) updateSettings(readSettings(stored[SETTINGS_KEY])); },
 	() => { if (!settings) updateSettings(readSettings(undefined)); },
 );
-
-if (__YOUFILTER_PILOT__) {
-	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
-		if (message !== PILOT_COLLECT || sender.id !== chrome.runtime.id
-			|| sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
-		const currentFeed = findFeed(location.pathname);
-		const titles = new Set<string>();
-		const aboveViewport = new Set<string>();
-		if (currentFeed) {
-			const shortCards = findShorts(currentFeed);
-			for (const { element, video } of feedVideos(currentFeed)) {
-				if (shortCards.has(element)) continue;
-				if (element.getBoundingClientRect().bottom < 0) {
-					if (aboveViewport.size < PILOT_BATCH_SIZE) aboveViewport.add(video.title);
-					continue;
-				}
-				titles.add(video.title);
-				if (titles.size >= PILOT_BATCH_SIZE) break;
-			}
-		}
-		sendResponse([...new Set([...titles, ...aboveViewport])].slice(0, PILOT_BATCH_SIZE));
-	});
-}
 
 document.addEventListener("yt-navigate-finish", scheduleScan);
 window.addEventListener("popstate", scheduleScan);

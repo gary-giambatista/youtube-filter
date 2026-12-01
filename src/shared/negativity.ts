@@ -6,6 +6,12 @@ export const NEGATIVITY_MATCH_STRENGTHS = {
 
 export const NEGATIVITY_CONTEXT_LIMIT = 0.60;
 
+export type NegativityStrength = keyof typeof NEGATIVITY_MATCH_STRENGTHS;
+
+export function readNegativityStrength(value: unknown): NegativityStrength {
+	return value === "weak" || value === "strong" ? value : "normal";
+}
+
 export function matchesNegativity(
 	negativity: number | undefined,
 	context: number | undefined,
