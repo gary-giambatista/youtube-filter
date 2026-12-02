@@ -1,5 +1,6 @@
 import { HOLDOUT_SCHEMA, readHoldoutItem, titleIdentity, type HoldoutItem } from "../shared/holdout";
 import { PILOT_COLLECT, readPilotTitles } from "../shared/pilot";
+import { downloadJson } from "./downloadJson";
 
 const DRAFT_KEY = "pilotReviewDraft";
 const LABEL_PREFIX = "pilotReviewLabel:";
@@ -131,15 +132,7 @@ export function initializePilotReview(section: HTMLElement) {
 		try {
 			const items = exportableLabels(await chrome.storage.session.get());
 			if (!items.length) return;
-			const content = JSON.stringify({ schema: HOLDOUT_SCHEMA, items }, null, 2) + "\n";
-			const link = document.createElement("a");
-			link.href = URL.createObjectURL(new Blob([content], { type: "application/json" }));
-			link.download = "youfilter-holdout.json";
-			link.hidden = true;
-			document.body.append(link);
-			link.click();
-			link.remove();
-			setTimeout(() => URL.revokeObjectURL(link.href), 1_000);
+			downloadJson("youfilter-holdout.json", { schema: HOLDOUT_SCHEMA, items });
 		} catch {
 			status.textContent = "Could not download the review. Try again.";
 		}

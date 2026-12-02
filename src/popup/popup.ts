@@ -1,7 +1,7 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
 import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotHoverMode, type PilotResponse } from "../shared/pilot";
 import { NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
-import { refreshPilotMetrics } from "./pilotMetrics";
+import { initializePilotMetrics } from "./pilotMetrics";
 import { initializePilotReview, rememberScoredTitles } from "./pilotReview";
 import { capturePilotPreview, initializePilotScorePreview } from "./pilotScorePreview";
 
@@ -31,13 +31,13 @@ async function initializePilot() {
 	const simulate = section?.querySelector<HTMLButtonElement>("#pilot-simulate");
 	const status = section?.querySelector("#pilot-status");
 	const list = section?.querySelector("#pilot-results");
-	const metrics = section?.querySelector("#pilot-metrics-values");
 	const destination = section?.querySelector("#pilot-destination");
 	if (!section || !form || !tokenField || !button || !simulate || !status || !list || !destination) return;
 	const local = __YOUFILTER_PILOT_ORIGIN__ === LOCAL_PILOT_ORIGIN;
 	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
 	const workerName = local ? "local Worker" : "hosted Worker";
 	section.hidden = false;
+	const refreshMetrics = initializePilotMetrics(section, local ? "local" : "hosted");
 	const refreshReview = initializePilotReview(section);
 	const { showScores, restore } = initializePilotScorePreview(section, list);
 	const hover = section.querySelector<HTMLSelectElement>("#pilot-hover-mode");
@@ -50,7 +50,7 @@ async function initializePilot() {
 	}
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
 	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
-	if (metrics) await refreshPilotMetrics(metrics);
+	await refreshMetrics?.();
 	await restore();
 	button.disabled = simulate.disabled = false;
 	const runScoring = async (mode: "live" | "simulated") => {
@@ -108,7 +108,7 @@ async function initializePilot() {
 		} catch {
 			status.textContent = mode === "live" ? "Scoring unavailable. Try again." : "Simulation unavailable. Try again.";
 		} finally {
-			if (mode === "live" && metrics) await refreshPilotMetrics(metrics);
+			if (mode === "live") await refreshMetrics?.();
 			button.disabled = simulate.disabled = false;
 		}
 	};

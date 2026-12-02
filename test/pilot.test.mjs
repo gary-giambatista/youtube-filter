@@ -217,6 +217,7 @@ test("the pilot simulates tiered results and applies blur without using credenti
 	simulate.click();
 	await waitFor(() => !simulate.disabled);
 	assert.equal(popup.querySelector("#pilot-status").textContent, "Simulated scores for 4 recommendations.");
+	assert.equal(popup.querySelector("#pilot-metrics-download").disabled, true);
 
 	const strength = popup.querySelector("#pilot-match-strength");
 	const flagCount = () => [...popup.querySelectorAll("#pilot-results small")]
@@ -685,6 +686,24 @@ test("rate-limited scoring keeps cached scores and skips network calls until the
 	assert.match(visibleMetrics, /Worker requests attempted3Titles in requests4/);
 	assert.match(visibleMetrics, /Reported Jev input tokens700 \(2 of 3 requests\)/);
 	assert.doesNotMatch(visibleMetrics, /Pilot title|rate-limit-test-token/);
+
+	// A fresh storage read should export only known counters, even if another popup has updated them.
+	await session.set({ [PILOT_METRICS_KEY]: { ...metrics, workerTimeMs: workerTimeMs + 10, title: "Pilot title 0", token } });
+	let blob;
+	let filename;
+	reopened.defaultView.URL.createObjectURL = (download) => { blob = download; return "blob:fixture-metrics"; };
+	reopened.defaultView.URL.revokeObjectURL = () => {};
+	reopened.defaultView.HTMLAnchorElement.prototype.click = function () { filename = this.download; };
+	const download = reopened.querySelector("#pilot-metrics-download");
+	assert.equal(download.disabled, false);
+	download.click();
+	await waitFor(() => filename === "youfilter-pilot-metrics.json");
+	assert.equal(blob.type, "application/json");
+	assert.deepEqual(JSON.parse(await blob.text()), {
+		schema: "youfilter-pilot-metrics-v1", mode: "local", model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, maxBatchSize: 16,
+		totals: { ...metrics, workerTimeMs: workerTimeMs + 10 },
+	});
+	assert.equal(workerCalls, 3);
 });
 
 test("concurrent pilot requests keep a bounded cache without dropping score writes", async (t) => {

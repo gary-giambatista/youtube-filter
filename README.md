@@ -65,6 +65,8 @@ When TypeSafe rate-limits scoring or reports overload, the pilot honors the Work
 
 Open **Scoring metrics** in the pilot popup to compare titles checked, cache hits, titles sent, and Worker requests attempted. The totals also show unavailable scores, cooldowns, request failures, and average browser-to-Worker request time. Jev input tokens are totaled only for responses that include usage. The panel shows how many requests reported it. Metrics are session totals stored on this device and contain counts and durations. They reset when Chrome restarts or the extension reloads.
 
+After scoring, choose **Download metrics JSON** to save a snapshot before restarting Chrome. The file includes the local or hosted pilot mode, model, rubric, maximum batch size, and session totals. The download contains no video titles, URLs, scores, or credentials and makes no API requests. Simulations add nothing to the report.
+
 ### Label a holdout sample
 
 Open **Blind review** in the scoring popup, then select **Collect titles for review**. Use **Keep** or **Flag** based on the title and leave uncertain rows unlabeled. Scroll or switch YouTube pages to capture more titles. Capture and labeling stay local and work without a pilot token or Worker. Labels last for the Chrome extension session, so download them before restarting Chrome or reloading the extension.
