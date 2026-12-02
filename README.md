@@ -110,4 +110,11 @@ The current private pilot scores at `https://youfilter-scoring-pilot.youfilter.w
 
 The Worker requires the pilot token and checks the rate limit before sending eligible batches to Jev. The initial threshold is 12 batches per minute in each Cloudflare location. Cloudflare's counters are approximate and each location has its own limit. The deployment profile leaves preview URLs disabled. [Cloudflare rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
 
-To pause the pilot, disable its `workers.dev` route in Cloudflare. Keep the corresponding `workers_dev` setting disabled in Wrangler for any deployment during the pause. Rotate the pilot token by updating the dedicated secrets file and redeploying. [Manage workers.dev access](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+### Pause or recover hosted scoring
+
+1. To check the pause locally, run `npm run worker:smoke -- --expect-paused`. It exercises authentication and the 60-second `Retry-After` response without a TypeSafe key.
+2. To pause the hosted pilot, set `env.pilot.vars.PILOT_SCORING_PAUSED` to `"1"` in `worker/wrangler.jsonc`. Run `npm run worker:build:hosted`, then `npm run worker:deploy:hosted`. Verify the pause with `npm run worker:smoke:hosted -- --expect-paused` using the hosted origin above. The Worker stops new Jev calls while the extension can still show cached scores. [Cloudflare environment variables](https://developers.cloudflare.com/workers/configuration/environment-variables/)
+3. To resume, set the variable to `"0"`, redeploy, and run `npm run worker:smoke:hosted`. An open extension session can retain its retry timer for up to a minute after the last pause response.
+4. If a code change fails, select a known-good Worker version under **Deployments** in Cloudflare. Check its pause setting before rolling back. If credentials have rotated since that version, redeploy the known-good code with the current secrets. [Cloudflare Worker rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+
+To take the pilot URL offline, disable its `workers.dev` route and keep `workers_dev` disabled in Wrangler for deployments while the route is offline. Rotate the pilot token by updating the dedicated secrets file and redeploying. [Manage workers.dev access](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)

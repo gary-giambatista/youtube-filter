@@ -96,6 +96,35 @@ test("hosted pilot checks its batch allowance after authentication and before Je
 	assert.equal(requests, 1);
 });
 
+test("pausing hosted scoring preserves authentication and bypasses the limiter and Jev", async () => {
+	const items = [{ id: "t1", title: "Example" }];
+	const token = "long-hosted-pilot-credential-used-only-for-testing";
+	let limiterCalls = 0;
+	let providerCalls = 0;
+	const hosted = {
+		...env,
+		HOSTED_PILOT: "1",
+		YOUFILTER_PILOT_TOKEN: token,
+		PILOT_RATE_LIMITER: { async limit() { limiterCalls++; return { success: true }; } },
+	};
+	const worker = createWorker(async () => {
+		providerCalls++;
+		return Response.json({ model: JEV_MODEL, answers: { t1: noul(0.9), t1_context: noul(0.2) } });
+	});
+	const paused = { ...hosted, PILOT_SCORING_PAUSED: "1" };
+	assert.equal((await worker.fetch(request(items, "wrong"), paused)).status, 401);
+	const result = await worker.fetch(request(items, token), paused);
+	assert.equal(result.status, 503);
+	assert.equal(result.headers.get("retry-after"), "60");
+	assert.equal(result.headers.get("cache-control"), "no-store");
+	assert.deepEqual(await result.json(), { error: "scoring_paused" });
+	assert.equal(limiterCalls, 0);
+	assert.equal(providerCalls, 0);
+	assert.equal((await worker.fetch(request(items, token), { ...hosted, PILOT_SCORING_PAUSED: "0" })).status, 200);
+	assert.equal(limiterCalls, 1);
+	assert.equal(providerCalls, 1);
+});
+
 test("pilot preserves provider cooldown without exposing the provider response", async () => {
 	const worker = createWorker(async () => new Response("provider-specific error", { status: 429, headers: { "Retry-After": "9" } }));
 	const response = await worker.fetch(request([{ id: "t1", title: "Example" }]), env);

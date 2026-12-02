@@ -6,6 +6,7 @@ import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/re
 const MAX_BODY_BYTES = 16_384;
 const PROVIDER_URL = "https://api.typesafe.ai/v1/systemone";
 const PILOT_LIMIT_SECONDS = "60";
+const PILOT_PAUSE_SECONDS = "60";
 const jsonHeaders = { "Cache-Control": "no-store" };
 
 type Item = { id: string; title: string };
@@ -13,6 +14,7 @@ type Env = {
 	TYPESAFE_API_KEY?: string;
 	YOUFILTER_PILOT_TOKEN?: string;
 	HOSTED_PILOT?: string;
+	PILOT_SCORING_PAUSED?: string;
 	PILOT_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 };
 
@@ -86,11 +88,15 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 			if (pathname !== PILOT_SCORE_PATH) return respond({ error: "not_found" }, 404);
 			if (request.method !== "POST") return respond({ error: "method_not_allowed" }, 405, { Allow: "POST" });
 			const token = env.YOUFILTER_PILOT_TOKEN;
-			if (!isPilotToken(token) || !env.TYPESAFE_API_KEY) return respond({ error: "unavailable" }, 503);
+			if (!isPilotToken(token)) return respond({ error: "unavailable" }, 503);
 			if (env.HOSTED_PILOT === "1" && (!env.PILOT_RATE_LIMITER || token.length < 32)) {
 				return respond({ error: "unavailable" }, 503);
 			}
 			if (!await authorized(request.headers.get("authorization"), token)) return respond({ error: "unauthorized" }, 401);
+			if (env.PILOT_SCORING_PAUSED === "1") {
+				return respond({ error: "scoring_paused" }, 503, { "Retry-After": PILOT_PAUSE_SECONDS });
+			}
+			if (!env.TYPESAFE_API_KEY) return respond({ error: "unavailable" }, 503);
 			if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
 				return respond({ error: "expected_json" }, 415);
 			}

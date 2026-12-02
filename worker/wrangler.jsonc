@@ -9,7 +9,7 @@
       "name": "youfilter-scoring-pilot",
       "workers_dev": true,
       "preview_urls": false,
-      "vars": { "HOSTED_PILOT": "1" },
+      "vars": { "HOSTED_PILOT": "1", "PILOT_SCORING_PAUSED": "0" },
       "secrets": { "required": ["TYPESAFE_API_KEY", "YOUFILTER_PILOT_TOKEN"] },
       "ratelimits": [
         {

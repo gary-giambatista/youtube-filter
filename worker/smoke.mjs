@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { hostedPilotOrigin, isPilotToken, PILOT_SCORE_PATH, readPilotRows } from "../src/shared/pilot.ts";
 
+const expectPaused = process.argv.includes("--expect-paused");
+
 async function smoke(fetchWorker, origin, token) {
 	const items = [
 		{ id: "t1", title: "A beginner’s guide to caring for orchids" },
@@ -18,6 +20,13 @@ async function smoke(fetchWorker, origin, token) {
 	});
 	assert.equal((await call("invalid")).status, 401);
 	const response = await call(token);
+	if (expectPaused) {
+		assert.equal(response.status, 503);
+		assert.equal(response.headers.get("retry-after"), "60");
+		assert.deepEqual(await response.json(), { error: "scoring_paused" });
+		console.log("The Worker rejected an invalid token and returned a 60-second scoring pause to an authenticated client.");
+		return;
+	}
 	assert.equal(response.status, 200);
 	const payload = await response.json();
 	const rows = readPilotRows(payload, items);
@@ -33,13 +42,14 @@ if (process.argv.includes("--hosted")) {
 	if (!isPilotToken(token) || token.length < 32) throw new Error("Set the hosted YOUFILTER_PILOT_TOKEN in .env.pilot.local.");
 	await smoke(fetch, origin, token);
 } else {
-	const key = process.env.TYPESAFE_API_KEY;
-	if (!key) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live Worker smoke test.");
+	const key = expectPaused ? "" : process.env.TYPESAFE_API_KEY;
+	if (!expectPaused && !key) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live Worker smoke test.");
 	const token = randomBytes(32).toString("hex");
 	const { createTestHarness } = await import("wrangler");
 	const harness = createTestHarness({
 		workers: [{
 			configPath: "worker/wrangler.jsonc",
+			vars: expectPaused ? { PILOT_SCORING_PAUSED: "1" } : undefined,
 			secrets: { TYPESAFE_API_KEY: key, YOUFILTER_PILOT_TOKEN: token },
 		}],
 	});

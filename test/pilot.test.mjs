@@ -706,6 +706,38 @@ test("rate-limited scoring keeps cached scores and skips network calls until the
 	assert.equal(workerCalls, 3);
 });
 
+test("a scoring pause keeps cached scores and a later click resumes scoring", async (t) => {
+	const token = "test-pilot-token";
+	let paused = false;
+	let workerCalls = 0;
+	let providerCalls = 0;
+	const worker = createWorker(async () => {
+		providerCalls++;
+		return Response.json({ model: JEV_MODEL, answers: {
+			t1: { type: "noul", noul: 0.7 }, t1_context: { type: "noul", noul: 0.2 },
+		} });
+	});
+	const { popup, advanceClock } = setup(t, (url, init) => {
+		workerCalls++;
+		return worker.fetch(new Request(url, init), {
+			TYPESAFE_API_KEY: "fake-provider-key", YOUFILTER_PILOT_TOKEN: token, PILOT_SCORING_PAUSED: paused ? "1" : "0",
+		});
+	}, 2);
+	await score(popup, token);
+	paused = true;
+	await score(popup, token);
+	assert.match(popup.querySelector("#pilot-status").textContent, /Scored 1 of 2 recommendations \(1 cached\).*Try again/);
+	assert.equal(providerCalls, 1);
+	await score(popup, token);
+	assert.equal(workerCalls, 2);
+	paused = false;
+	advanceClock(60_001);
+	await score(popup, token);
+	assert.equal(popup.querySelector("#pilot-status").textContent, "Scored 2 of 2 recommendations (1 cached).");
+	assert.equal(workerCalls, 3);
+	assert.equal(providerCalls, 2);
+});
+
 test("concurrent pilot requests keep a bounded cache without dropping score writes", async (t) => {
 	const { backgroundPort, session } = setup(t, async (_url, { body }) => {
 		const { items } = JSON.parse(body);
