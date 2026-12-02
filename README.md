@@ -101,7 +101,7 @@ Use `--rubric negativity-context-v2` to evaluate the candidate that focuses on t
 
 Use `--confirm-borderline` to test a second Jev pass on titles Normal would flag and Weak would keep. These titles have a negativity score of at least 89% and below 95%, with ordinary context below 60%. The second pass requires a confirmation score of at least 90%. It keeps the title visible if the confirmation is missing or falls below that threshold. Read `borderlineConfirmation` for how many titles were checked, the extra requests, and the revised quality result. The top-level result and exit status still describe the original comparison. With `--prepare`, `maximumConfirmationRequests` is an upper bound on extra calls. This experiment runs through the benchmark.
 
-Use `--review-borderline-context` to test the same candidates for a clear reason to keep them visible. It withdraws a flag when the context score is at least 70% or the answer is missing. The 70% cutoff came from replaying development scores and still needs fresh validation. The report stores the revised results, case scores, and added requests under `borderlineContextReview`. With `--prepare`, see `maximumContextReviewRequests` for the extra-call upper bound.
+Use `--review-borderline-context` to test the same candidates for a clear reason to keep them visible. It withdraws a flag when the context score is at least 70% or the answer is missing. The cutoff came from development replay and stayed fixed for the 68-title test in the [project plan](project-plan.html). The report stores the revised results, case scores, and added requests under `borderlineContextReview`. With `--prepare`, see `maximumContextReviewRequests` for the extra-call upper bound.
 
 ## Hosted scoring pilot on Cloudflare Workers
 
