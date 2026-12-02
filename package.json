@@ -13,6 +13,7 @@
     "build:pilot:hosted": "vite build --mode pilot-hosted",
     "eval:jev": "node --env-file-if-exists=.env.local --experimental-strip-types eval/jev.ts",
     "eval:holdout": "node --env-file-if-exists=.env.local --experimental-strip-types eval/holdout.ts",
+    "eval:review-packet": "node eval/reviewPacket.ts",
     "worker:build": "cd worker && wrangler deploy --config wrangler.jsonc --env=\"\" --dry-run --outdir ../output/worker",
     "worker:build:hosted": "cd worker && wrangler deploy --config wrangler.jsonc --env pilot --dry-run --outdir ../output/worker-pilot",
     "worker:deploy:hosted": "cd worker && wrangler deploy --config wrangler.jsonc --env pilot --secrets-file ../.env.pilot.local",

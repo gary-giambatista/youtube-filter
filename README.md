@@ -105,6 +105,19 @@ Use `--confirm-borderline` to test a second Jev pass on titles Normal would flag
 
 Use `--review-borderline-context` to test the same candidates for a clear reason to keep them visible. It withdraws a flag when the context score is at least 70% or the answer is missing. The cutoff came from development replay and stayed fixed for the 68-title test in the [project plan](project-plan.html). The report stores the revised results, case scores, and added requests under `borderlineContextReview`. With `--prepare`, see `maximumContextReviewRequests` for the extra-call upper bound.
 
+### Get a second blind opinion
+
+Generate a standalone review page from one or more reports for the same sample. Supply the same label exports and exclusions used for the reports.
+
+```sh
+mkdir -p output
+npm run --silent eval:review-packet -- --report ./normal-report.json --report ./choice-report.json ./labels.json > output/second-review.html
+```
+
+The page mixes up to 16 cases where a Normal run disagreed with the original label and up to four agreement controls per label. The reviewer sees titles in mixed order, with no prior labels, predictions, or case groupings. Open the HTML file locally, choose **Keep**, **Flag**, or **Skip**, and download the labels before closing the page. It works offline and requires neither the extension nor a scoring account.
+
+For a single original export, compare it with the new labels using `npm run --silent eval:holdout -- --prepare ./labels.json ./youfilter-second-review.json`. The report counts matching labels and lists disagreements. Use the packet to review labels on development examples. Reserve different titles for a release holdout.
+
 ## Hosted scoring pilot on Cloudflare Workers
 
 The current private pilot scores at `https://youfilter-scoring-pilot.youfilter.workers.dev/v1/score`. The deployed smoke test verified token rejection and scored four synthetic IDs with live Jev. An isolated Chrome profile scored all three titles in a watch-page fixture through the deployed Worker and collected 16 titles locally from a public YouTube watch page through Blind review. Use the `YOUFILTER_PILOT_TOKEN` value in the ignored `.env.pilot.local` file when loading the hosted build in a Chrome test profile.

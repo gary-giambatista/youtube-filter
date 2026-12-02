@@ -81,6 +81,23 @@ async function readExclusionFile(path: string) {
 	}
 }
 
+export async function prepareReviews(reviewPaths: readonly string[], exclusionPaths: readonly string[] = []) {
+	const [reviews, exclusionFiles] = await Promise.all([
+		Promise.all(reviewPaths.map(async (path) => {
+			const name = basename(path);
+			try {
+				const items = readHoldout(JSON.parse(await readFile(path, "utf8")));
+				return { name, items };
+			} catch (error) {
+				throw new Error(`Could not read ${name}. ${error instanceof Error ? error.message : "Invalid export."}`);
+			}
+		})),
+		Promise.all(exclusionPaths.map(readExclusionFile)),
+	]);
+	const prepared = mergeReviews(reviews, new Set(exclusionFiles.flatMap(({ identities }) => identities)));
+	return { ...prepared, sample: { ...prepared.sample, exclusionFiles: exclusionFiles.map(({ name }) => name) } };
+}
+
 export async function evaluateHoldout(
 	client: TypeSafeClient,
 	prepared: ReturnType<typeof mergeReviews>,
@@ -186,22 +203,8 @@ async function main() {
 	const confirmBorderline = values["confirm-borderline"];
 	const reviewBorderlineContext = values["review-borderline-context"];
 	if (confirmBorderline && reviewBorderlineContext) throw new Error("Choose one borderline review option at a time.");
-	const reviews = positionals.map(async (path) => {
-		const name = basename(path);
-		try {
-			const items = readHoldout(JSON.parse(await readFile(path, "utf8")));
-			return { name, items };
-		} catch (error) {
-			throw new Error(`Could not read ${name}. ${error instanceof Error ? error.message : "Invalid export."}`);
-		}
-	});
-	const [reviewExports, exclusionFiles] = await Promise.all([
-		Promise.all(reviews),
-		Promise.all((values.exclude ?? []).map(readExclusionFile)),
-	]);
-	const prepared = mergeReviews(reviewExports, new Set(exclusionFiles.flatMap(({ identities }) => identities)));
-	const { items } = prepared;
-	const sample = { ...prepared.sample, exclusionFiles: exclusionFiles.map(({ name }) => name) };
+	const prepared = await prepareReviews(positionals, values.exclude);
+	const { items, sample } = prepared;
 	const canBenchmark = sample.keep > 0 && sample.flag > 0;
 	if (values.prepare) {
 		const batchRequests = canBenchmark ? SEEDS.length * Math.ceil(items.length / PILOT_BATCH_SIZE) : 0;
