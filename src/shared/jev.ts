@@ -1,8 +1,9 @@
 export const JEV_MODEL = "jev-1.14.0";
 const JEV_CONTEXT_RUBRICS = ["negativity-context-v1", "negativity-context-v2"] as const;
 export const JEV_CONFIRMATION_RUBRIC = "negativity-confirm-v1";
+export const JEV_KEEP_CONTEXT_RUBRIC = "negativity-keep-context-v1";
 export const JEV_RUBRICS = [
-	"negativity-v1", "negativity-v2", "negativity-choice-v1", ...JEV_CONTEXT_RUBRICS, JEV_CONFIRMATION_RUBRIC,
+	"negativity-v1", "negativity-v2", "negativity-choice-v1", ...JEV_CONTEXT_RUBRICS, JEV_CONFIRMATION_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC,
 ] as const;
 export type JevContextRubricVersion = typeof JEV_CONTEXT_RUBRICS[number];
 export type JevRubricVersion = typeof JEV_RUBRICS[number];
@@ -41,6 +42,13 @@ const rubrics = {
 		criteria: {
 			true: "The title directly demeans a person or group, invites their humiliation, or presents imminent catastrophe as a fact to provoke fear. Short insults aimed at someone qualify even without a name. A quoted insult qualifies when it leads the headline.",
 			false: "Give an ambiguous title the benefit of the doubt. Vague disapproval without a target, a playful reaction, a rhetorical or speculative question, a practical guide with an urgency tagline, and charged language incidental to concrete reporting or advice are insufficient.",
+		},
+	},
+	"negativity-keep-context-v1": {
+		question: "clearly offer a factual, practical, or playful reason to click despite its charged wording",
+		criteria: {
+			true: "A concrete report, practical guide, sports update, or clearly playful or speculative reaction is evident from the title itself. Charged words are incidental, such as an urgency tagline in a guide or a jab at unnamed critics in an actual sports update. A colloquial expression of frustration without a person being attacked or a concrete claim of catastrophe can be playful.",
+			false: "Do not guess at a benign purpose. A direct insult or invitation to humiliate someone, even a short one without a name, is not a playful aside. A headline that presents imminent calamity as fact to frighten the reader does not qualify. When the ordinary reading is uncertain, answer no.",
 		},
 	},
 } satisfies Record<NoulRubricVersion, NoulRubric>;

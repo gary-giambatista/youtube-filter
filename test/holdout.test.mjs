@@ -52,6 +52,9 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	const confirmationPlan = JSON.parse((await run("--prepare", "--confirm-borderline")).stdout);
 	assert.equal(confirmationPlan.plannedRequests, 4);
 	assert.equal(confirmationPlan.maximumConfirmationRequests, 2);
+	const contextReviewPlan = JSON.parse((await run("--prepare", "--review-borderline-context")).stdout);
+	assert.equal(contextReviewPlan.maximumContextReviewRequests, 2);
+	await assert.rejects(run("--prepare", "--confirm-borderline", "--review-borderline-context"), /Choose one borderline review option/);
 
 	const tsv = join(directory, "development.tsv");
 	const json = join(directory, "old-review.json");
@@ -75,7 +78,7 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	await assert.rejects(run("--prepare", "--rubric", "negativity-choice-v1"), /for --rubric/);
 });
 
-test("borderline confirmation leaves high-confidence flags alone and keeps rejected or missing checks visible", async () => {
+test("borderline checks leave high-confidence flags alone and apply each review cutoff", async () => {
 	const primaryScores = new Map([
 		["A neutral title", [0.88, 0.1]], ["B practical guide", [0.92, 0.1]], ["C direct insult", [0.95, 0.1]],
 		["D borderline attack", [0.89, 0.1]], ["E ordinary sports title", [0.91, 0.60]],
@@ -91,12 +94,13 @@ test("borderline confirmation leaves high-confidence flags alone and keeps rejec
 			const { state, questions } = JSON.parse(init.body);
 			const titles = Object.entries(state.titles);
 			const confirming = Object.values(questions).every(({ instructions }) => instructions.includes("clearly use a targeted"));
+			const reviewing = Object.values(questions).every(({ instructions }) => instructions.includes("clearly offer a factual"));
 			const answers = {};
-			if (confirming) {
+			if (confirming || reviewing) {
 				assert.deepEqual(titles.map(([id]) => id).sort(), ["t002", "t004"]);
 				assert.equal(Object.keys(questions).length, 2);
-				answers.t002 = { type: "noul", noul: 0.89 };
-				if (calls.at(-1) !== "confirmation") answers.t004 = { type: "noul", noul: 0.9 };
+				answers.t002 = { type: "noul", noul: reviewing ? 0.7 : 0.89 };
+				if (reviewing || calls.at(-1) !== "confirmation") answers.t004 = { type: "noul", noul: reviewing ? 0.69 : 0.9 };
 			} else {
 				for (const [id, title] of titles) {
 					const [negativity, context] = primaryScores.get(title);
@@ -104,7 +108,7 @@ test("borderline confirmation leaves high-confidence flags alone and keeps rejec
 					answers[id + "_context"] = { type: "noul", noul: context };
 				}
 			}
-			calls.push(confirming ? "confirmation" : titles.length);
+			calls.push(confirming ? "confirmation" : reviewing ? "context review" : titles.length);
 			return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: 12, output_tokens: 3 } });
 		},
 	});
@@ -122,6 +126,18 @@ test("borderline confirmation leaves high-confidence flags alone and keeps rejec
 	assert.deepEqual(second.missingIds, ["t004"]);
 	assert.equal(second.gate.checks.completeAnswers, false);
 	assert.equal(report.borderlineConfirmation.passed, false);
+
+	calls.length = 0;
+	const context = await evaluateHoldout(client, mergeReviews([{ name: "sample.json", items }]), 0, undefined, "keep-context");
+	assert.deepEqual(calls, [1, 1, 1, 1, 1, 5, 5, "context review", "context review"]);
+	assert.equal(context.borderlineConfirmation, undefined);
+	assert.equal(context.borderlineContextReview.passed, true);
+	for (const batch of context.borderlineContextReview.batched) {
+		assert.deepEqual(batch.falsePositiveIds, []);
+		assert.equal(batch.truePositive, 2);
+		assert.equal(batch.contextReview.requests, 1);
+		assert.deepEqual(batch.contextReview.scores, { t002: 0.7, t004: 0.69 });
+	}
 });
 
 test("the holdout gate uses both batch orders and excludes disputed and previously reviewed titles from Jev", async () => {
