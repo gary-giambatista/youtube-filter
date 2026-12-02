@@ -20,9 +20,11 @@ test("pilot scores de-duplicated titles, returns by client ID, and leaves incomp
 	const worker = createWorker(async (url, init) => {
 		calls++;
 		assert.equal(url, "https://api.typesafe.ai/v1/systemone");
-		assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${env.TYPESAFE_API_KEY}`);
+		assert.deepEqual(Object.fromEntries(new Headers(init.headers)), {
+			authorization: `Bearer ${env.TYPESAFE_API_KEY}`, "content-type": "application/json",
+		});
 		const { state, questions } = JSON.parse(init.body);
-		assert.deepEqual(state.titles, { a: "Headline A", c: "Headline C" });
+		assert.deepEqual(state, { titles: { a: "Headline A", c: "Headline C" } });
 		assert.deepEqual(Object.keys(questions), ["a", "c", "a_context", "c_context"]);
 		return Response.json({
 			model: JEV_MODEL,
@@ -30,11 +32,14 @@ test("pilot scores de-duplicated titles, returns by client ID, and leaves incomp
 			usage: { input_tokens: 123, output_tokens: 12 },
 		});
 	});
-	const response = await worker.fetch(request([
-		{ id: "a", title: "Headline A" },
+	const incoming = request([
+		{ id: "a", title: "Headline A", videoUrl: "https://www.youtube.com/watch?v=11111111111" },
 		{ id: "b", title: " Headline A " },
 		{ id: "c", title: "Headline C" },
-	]), env);
+	]);
+	incoming.headers.set("cookie", "test=browser-cookie");
+	incoming.headers.set("referer", "https://www.youtube.com/");
+	const response = await worker.fetch(incoming, env);
 	assert.equal(response.status, 200);
 	assert.equal(response.headers.get("cache-control"), "no-store");
 	assert.deepEqual(await response.json(), {
@@ -48,6 +53,21 @@ test("pilot scores de-duplicated titles, returns by client ID, and leaves incomp
 		],
 	});
 	assert.equal(calls, 1);
+});
+
+test("the Worker treats a provider redirect as unavailable without forwarding the request or redirect URL", async () => {
+	let calls = 0;
+	const worker = createWorker(async (url, init) => {
+		calls++;
+		assert.equal(url, "https://api.typesafe.ai/v1/systemone");
+		assert.equal(init.redirect, "manual");
+		return Response.redirect("https://example.invalid/redirect-target", 307);
+	});
+	const response = await worker.fetch(request([{ id: "a", title: "Example" }]), env);
+	assert.equal(calls, 1);
+	assert.equal(response.status, 503);
+	assert.equal(response.headers.get("location"), null);
+	assert.deepEqual(await response.json(), { error: "provider_unavailable" });
 });
 
 test("pilot rejects bad authorization and invalid batches before contacting the provider", async () => {

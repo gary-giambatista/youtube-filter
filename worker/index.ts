@@ -129,6 +129,7 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 					method: "POST",
 					headers: { Authorization: `Bearer ${env.TYPESAFE_API_KEY}`, "Content-Type": "application/json" },
 					body: JSON.stringify(buildJevRequest([...uniqueTitles.values()], JEV_CONTEXT_RUBRIC)),
+					redirect: "manual",
 					signal: AbortSignal.timeout(3_000),
 				});
 				if (!upstream.ok) {
