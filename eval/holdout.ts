@@ -1,7 +1,7 @@
 import { TypeSafeClient } from "@typesafe-ai/sdk";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, extname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -9,14 +9,14 @@ import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
 import { NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
-import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeHoldoutExamples, measure, MIN_INTERVAL_MS, QUALITY_GATE, summarize } from "./jev.ts";
+import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeHoldoutExamples, measure, MIN_INTERVAL_MS, QUALITY_GATE, readExamples, summarize } from "./jev.ts";
 
 const SEEDS = ["a", "b"];
 
 type ReviewExport = { name: string; items: HoldoutItem[] };
 type SourceLabel = { file: number; row: number; label: HoldoutLabel };
 
-export function mergeReviews(reviews: readonly ReviewExport[]) {
+export function mergeReviews(reviews: readonly ReviewExport[], excludedIdentities: ReadonlySet<string> = new Set()) {
 	const grouped = new Map<string, { title: string; labels: SourceLabel[] }>();
 	const files = reviews.map(({ name, items }, fileIndex) => {
 		const file = fileIndex + 1;
@@ -31,10 +31,15 @@ export function mergeReviews(reviews: readonly ReviewExport[]) {
 	});
 	const items: HoldoutItem[] = [];
 	const sources: SourceLabel[][] = [];
+	const excluded: SourceLabel[][] = [];
 	const conflicts: { title: string; labels: SourceLabel[] }[] = [];
 	let matchingLabelsCollapsed = 0;
 	for (const identity of [...grouped.keys()].sort()) {
 		const group = grouped.get(identity)!;
+		if (excludedIdentities.has(identity)) {
+			excluded.push(group.labels);
+			continue;
+		}
 		const label = group.labels[0].label;
 		if (group.labels.some((source) => source.label !== label)) {
 			conflicts.push(group);
@@ -55,9 +60,21 @@ export function mergeReviews(reviews: readonly ReviewExport[]) {
 			flag,
 			matchingLabelsCollapsed,
 			conflicts,
+			excluded,
 			fingerprint: createHash("sha256").update(JSON.stringify(items)).digest("hex"),
 		},
 	};
+}
+
+async function readExclusionFile(path: string) {
+	const name = basename(path);
+	try {
+		const input = await readFile(path, "utf8");
+		const rows = extname(path).toLowerCase() === ".tsv" ? readExamples(input) : readHoldout(JSON.parse(input));
+		return { name, identities: rows.map(({ title }) => titleIdentity(title)) };
+	} catch (error) {
+		throw new Error(`Could not read exclusion file ${name}. ${error instanceof Error ? error.message : "Invalid dataset."}`);
+	}
 }
 
 export async function evaluateHoldout(client: TypeSafeClient, prepared: ReturnType<typeof mergeReviews>, interval = MIN_INTERVAL_MS) {
@@ -100,11 +117,13 @@ export async function evaluateHoldout(client: TypeSafeClient, prepared: ReturnTy
 
 async function main() {
 	const { values, positionals } = parseArgs({
-		options: { prepare: { type: "boolean" } },
+		options: { prepare: { type: "boolean" }, exclude: { type: "string", multiple: true } },
 		allowPositionals: true,
 	});
-	if (!positionals.length) throw new Error("Usage: npm run eval:holdout -- [--prepare] <review.json> [more-reviews.json ...]");
-	const reviews = await Promise.all(positionals.map(async (path) => {
+	if (!positionals.length) {
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
+	}
+	const reviews = positionals.map(async (path) => {
 		const name = basename(path);
 		try {
 			const items = readHoldout(JSON.parse(await readFile(path, "utf8")));
@@ -112,17 +131,24 @@ async function main() {
 		} catch (error) {
 			throw new Error(`Could not read ${name}. ${error instanceof Error ? error.message : "Invalid export."}`);
 		}
-	}));
-	const prepared = mergeReviews(reviews);
-	const { sample, items } = prepared;
+	});
+	const [reviewExports, exclusionFiles] = await Promise.all([
+		Promise.all(reviews),
+		Promise.all((values.exclude ?? []).map(readExclusionFile)),
+	]);
+	const prepared = mergeReviews(reviewExports, new Set(exclusionFiles.flatMap(({ identities }) => identities)));
+	const { items } = prepared;
+	const sample = { ...prepared.sample, exclusionFiles: exclusionFiles.map(({ name }) => name) };
+	const canBenchmark = sample.keep > 0 && sample.flag > 0;
 	if (values.prepare) {
 		console.log(JSON.stringify({
 			sample,
-			canBenchmark: sample.keep > 0 && sample.flag > 0,
-			plannedRequests: items.length + SEEDS.length * Math.ceil(items.length / PILOT_BATCH_SIZE),
+			canBenchmark,
+			plannedRequests: canBenchmark ? items.length + SEEDS.length * Math.ceil(items.length / PILOT_BATCH_SIZE) : 0,
 		}, null, 2));
 		return;
 	}
+	if (!canBenchmark) throw new Error("After removing exclusions and conflicts, the sample needs both Keep and Flag labels.");
 	if (!process.env.TYPESAFE_API_KEY) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live holdout benchmark.");
 	const client = new TypeSafeClient({ baseURL: "https://api.typesafe.ai", retry: { maxRetries: 0 }, logLevel: "off" });
 	const report = await evaluateHoldout(client, prepared);

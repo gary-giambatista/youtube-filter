@@ -33,7 +33,7 @@ test("review merging counts agreements once and tracks disagreements by source r
 	assert.equal(result.sample.fingerprint, mergeReviews(reviews.toReversed()).sample.fingerprint);
 });
 
-test("prepare reports sample counts and conflicts without a TypeSafe key", async (t) => {
+test("prepare reports sample counts, conflicts, and prior-title exclusions without a TypeSafe key", async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), "youfilter-holdout-test-"));
 	t.after(() => rm(directory, { recursive: true, force: true }));
 	const paths = await Promise.all(reviews.map(async ({ name, items }) => {
@@ -43,14 +43,33 @@ test("prepare reports sample counts and conflicts without a TypeSafe key", async
 	}));
 	const env = { ...process.env };
 	delete env.TYPESAFE_API_KEY;
-	const { stdout } = await promisify(execFile)(process.execPath, ["eval/holdout.ts", "--prepare", ...paths], { env });
-	const report = JSON.parse(stdout);
+	const run = (...flags) => promisify(execFile)(process.execPath, ["eval/holdout.ts", ...flags, ...paths], { env });
+	const report = JSON.parse((await run("--prepare")).stdout);
 	assert.equal(report.canBenchmark, true);
 	assert.equal(report.plannedRequests, 4);
 	assert.equal(report.sample.conflicts.length, 1);
+
+	const tsv = join(directory, "development.tsv");
+	const json = join(directory, "old-review.json");
+	await writeFile(tsv, "calibration\tkeep\t A CAMERA REVIEW  \n");
+	await writeFile(json, JSON.stringify({ schema: HOLDOUT_SCHEMA, items: [{ title: "disputed headline", label: "keep" }] }));
+	const flags = ["--exclude", tsv, "--exclude", json];
+	const fresh = JSON.parse((await run("--prepare", ...flags)).stdout);
+	assert.equal(fresh.canBenchmark, false);
+	assert.equal(fresh.plannedRequests, 0);
+	assert.equal(fresh.sample.keep, 0);
+	assert.equal(fresh.sample.flag, 1);
+	assert.deepEqual(fresh.sample.conflicts, []);
+	assert.deepEqual(fresh.sample.exclusionFiles, ["development.tsv", "old-review.json"]);
+	assert.deepEqual(fresh.sample.excluded, [
+		[{ file: 1, row: 1, label: "keep" }, { file: 2, row: 1, label: "keep" }],
+		[{ file: 1, row: 2, label: "flag" }, { file: 2, row: 2, label: "keep" }],
+	]);
+	assert.notEqual(fresh.sample.fingerprint, report.sample.fingerprint);
+	await assert.rejects(run(...flags), /sample needs both Keep and Flag labels/);
 });
 
-test("the holdout gate uses both batch orders and excludes disputed titles from Jev", async () => {
+test("the holdout gate uses both batch orders and excludes disputed and previously reviewed titles from Jev", async () => {
 	const requests = [];
 	const client = new TypeSafeClient({
 		apiKey: "test-api-key",
@@ -65,6 +84,7 @@ test("the holdout gate uses both batch orders and excludes disputed titles from 
 			const answers = {};
 			for (const [id, title] of titles) {
 				assert.notEqual(title, "Disputed headline");
+				assert.notEqual(title, "Previously reviewed title");
 				const negative = title === "Z hostile headline";
 				const keepScore = requests.length === 4 ? 0.95 : requests.length === 3 ? 0.86 : 0.1;
 				answers[id] = { type: "noul", noul: negative ? 0.89 : keepScore };
@@ -73,7 +93,9 @@ test("the holdout gate uses both batch orders and excludes disputed titles from 
 			return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: 20, output_tokens: 4 } });
 		},
 	});
-	const report = await evaluateHoldout(client, mergeReviews(reviews), 0);
+	const oldReview = { name: "old.json", items: [{ title: "Previously reviewed title", label: "keep" }] };
+	const prepared = mergeReviews([...reviews, oldReview], new Set(["previously reviewed title"]));
+	const report = await evaluateHoldout(client, prepared, 0);
 	assert.deepEqual(requests, [1, 1, 2, 2]);
 	assert.deepEqual(report.cutoffs, { negativity: 0.89, context: 0.6 });
 	assert.equal(report.baseline.precision, 1);

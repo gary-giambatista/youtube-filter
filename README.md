@@ -89,6 +89,12 @@ mkdir -p output
 npm run --silent eval:holdout -- ./first-review.json ./second-review.json > output/pilot-holdout-report.json
 ```
 
+For a fresh holdout, add `--exclude <file>` for each earlier tuning corpus. The command accepts benchmark TSVs and Blind review JSON exports as references. It checks titles with case and whitespace normalized and lists the excluded review rows. The overlap check covers the files you supply. Use the same exclusions for preparation and scoring so the API receives the same sample that you checked locally.
+
+```sh
+npm run --silent eval:holdout -- --prepare --exclude eval/titles.tsv --exclude ./previous-sample.tsv ./fresh-review.json
+```
+
 The live command uses the pinned context rubric and compares single-title calls with two shuffled passes at 16 titles per request. The top-level result evaluates Normal with negativity at least `0.89` and context below `0.60`. The `strengthComparisons` field evaluates Weak and Strong with the same API answers. The report shows each pass's precision, false-positive rate, recall, answer completeness, and benchmark case references. Both Normal passes must meet the existing quality gates for the top-level `passed` to be true. Exit status `2` means the report was written and the Normal gate failed. A release decision still needs fresh labels and review of the disagreements.
 
 ## Hosted scoring pilot on Cloudflare Workers
