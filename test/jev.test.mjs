@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { TypeSafeClient } from "@typesafe-ai/sdk";
 import { MODEL, measure, readExamples, summarize } from "../eval/jev.ts";
-import { readJevProbability } from "../src/shared/jev.ts";
+import { buildJevRequest, JEV_EXPLICIT_FRAMING_RUBRIC, readJevProbability } from "../src/shared/jev.ts";
 
 test("the Jev SDK maps unordered answers and reports missing and unexpected IDs", async () => {
 	const examples = readExamples("calibration\tflag\tFlagged title\ncalibration\tkeep\tNeutral title");
@@ -50,6 +50,17 @@ test("the framing rubric sums mutually exclusive flag categories and rejects inc
 	assert.equal(readJevProbability(answer, "negativity-choice-v1"), 0.625);
 	assert.equal(readJevProbability(answer), undefined);
 	assert.equal(readJevProbability({ ...answer, probabilities: { ...probabilities, fear_bait: 0.5 } }, "negativity-choice-v1"), undefined);
+});
+
+test("explicit framing asks one choice per title and flags only direct attacks or asserted alarm", () => {
+	const request = buildJevRequest([{ id: "t1", title: "An uncertain forecast" }], JEV_EXPLICIT_FRAMING_RUBRIC);
+	assert.deepEqual(Object.keys(request.questions), ["t1"]);
+	assert.equal(request.questions.t1.type, "choice");
+	const probabilities = { direct_personal_attack: 0.125, asserted_alarm: 0.25, ordinary_content: 0.125, insufficient_evidence: 0.5 };
+	assert.deepEqual(Object.keys(request.questions.t1.criteria), Object.keys(probabilities));
+	assert.equal(readJevProbability({ type: "choice", probabilities }, JEV_EXPLICIT_FRAMING_RUBRIC), 0.375);
+	assert.equal(readJevProbability({ type: "choice", probabilities: { ...probabilities, insufficient_evidence: 0.25 } }, JEV_EXPLICIT_FRAMING_RUBRIC), undefined);
+	assert.equal(readJevProbability({ type: "choice", probabilities: { direct_personal_attack: 0.875, asserted_alarm: 0.125 } }, JEV_EXPLICIT_FRAMING_RUBRIC), undefined);
 });
 
 test("context scores can keep reviews visible and missing context cannot flag a title", async () => {

@@ -49,6 +49,9 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	assert.equal(report.canBenchmark, true);
 	assert.equal(report.plannedRequests, 4);
 	assert.equal(report.sample.conflicts.length, 1);
+	const explicitFraming = JSON.parse((await run("--prepare", "--rubric", "negativity-choice-v2")).stdout);
+	assert.equal(explicitFraming.rubric, "negativity-choice-v2");
+	assert.equal(explicitFraming.plannedRequests, 4);
 	const confirmationPlan = JSON.parse((await run("--prepare", "--confirm-borderline")).stdout);
 	assert.equal(confirmationPlan.plannedRequests, 4);
 	assert.equal(confirmationPlan.maximumConfirmationRequests, 2);

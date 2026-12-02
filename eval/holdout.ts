@@ -5,7 +5,7 @@ import { basename, extname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { isJevContextRubric, JEV_CONFIRMATION_RUBRIC, JEV_CONTEXT_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC, JEV_MODEL, type JevContextRubricVersion } from "../src/shared/jev.ts";
+import { isJevContextRubric, JEV_CONFIRMATION_RUBRIC, JEV_CONTEXT_RUBRIC, JEV_EXPLICIT_FRAMING_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC, JEV_MODEL, type JevContextRubricVersion } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
@@ -85,7 +85,7 @@ export async function evaluateHoldout(
 	client: TypeSafeClient,
 	prepared: ReturnType<typeof mergeReviews>,
 	interval = MIN_INTERVAL_MS,
-	rubric: JevContextRubricVersion = JEV_CONTEXT_RUBRIC,
+	rubric: JevContextRubricVersion | typeof JEV_EXPLICIT_FRAMING_RUBRIC = JEV_CONTEXT_RUBRIC,
 	borderlineReview: boolean | "keep-context" = false,
 ) {
 	if (!prepared.sample.keep || !prepared.sample.flag) throw new Error("The agreed sample needs both Keep and Flag labels.");
@@ -104,7 +104,7 @@ export async function evaluateHoldout(
 			return { ...scores, gate: checkQualityGate(scores, baseline) };
 		});
 		return {
-			cutoffs: { negativity: threshold, context: DEFAULT_CONTEXT_LIMIT },
+			cutoffs: { negativity: threshold, ...(baselineMeasurement.contextScores && { context: DEFAULT_CONTEXT_LIMIT }) },
 			passed: batched.every(({ gate }) => gate.passed),
 			baseline,
 			batched,
@@ -120,7 +120,7 @@ export async function evaluateHoldout(
 			const candidates = examples.filter(({ id }) => {
 				const score = measurement.scores.get(id);
 				return score !== undefined && score < weak
-					&& matchesNegativity(score, measurement.contextScores?.get(id), cutoff);
+					&& (measurement.contextScores ? matchesNegativity(score, measurement.contextScores.get(id), cutoff) : score >= cutoff);
 			});
 			if (interval && candidates.length) await delay(interval);
 			const checked = await measure(client, candidates, PILOT_BATCH_SIZE, measurement.seed, interval, review.rubric);
@@ -179,7 +179,9 @@ async function main() {
 	if (!positionals.length) {
 		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
 	}
-	if (!isJevContextRubric(values.rubric)) throw new Error("Use negativity-context-v1 or negativity-context-v2 for --rubric.");
+	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
+		throw new Error("Use negativity-context-v1, negativity-context-v2, or negativity-choice-v2 for --rubric.");
+	}
 	const { rubric } = values;
 	const confirmBorderline = values["confirm-borderline"];
 	const reviewBorderlineContext = values["review-borderline-context"];
