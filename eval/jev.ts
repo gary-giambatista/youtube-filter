@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { buildJevRequest, JEV_CONTEXT_SUFFIX, JEV_MODEL as MODEL, JEV_RUBRICS, readJevProbability, type JevRubricVersion } from "../src/shared/jev.ts";
+import { buildJevRequest, isJevContextRubric, JEV_CONTEXT_SUFFIX, JEV_MODEL as MODEL, JEV_RUBRICS, readJevProbability, type JevRubricVersion } from "../src/shared/jev.ts";
 import { readHoldout, type HoldoutItem } from "../src/shared/holdout.ts";
 import { matchesNegativity, NEGATIVITY_CONTEXT_LIMIT } from "../src/shared/negativity.ts";
 
@@ -51,7 +51,7 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 		.sort((a, b) => a.order.localeCompare(b.order))
 		.map(({ example }) => example);
 	const scores = new Map<string, number>();
-	const contextScores = rubric === "negativity-context-v1" ? new Map<string, number>() : undefined;
+	const contextScores = isJevContextRubric(rubric) ? new Map<string, number>() : undefined;
 	const latency: number[] = [];
 	let inputTokens = 0;
 	let requestsWithUsage = 0;

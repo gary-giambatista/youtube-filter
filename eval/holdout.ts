@@ -5,7 +5,7 @@ import { basename, extname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
+import { isJevContextRubric, JEV_CONTEXT_RUBRIC, JEV_MODEL, type JevContextRubricVersion } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
 import { NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
@@ -77,10 +77,14 @@ async function readExclusionFile(path: string) {
 	}
 }
 
-export async function evaluateHoldout(client: TypeSafeClient, prepared: ReturnType<typeof mergeReviews>, interval = MIN_INTERVAL_MS) {
+export async function evaluateHoldout(
+	client: TypeSafeClient,
+	prepared: ReturnType<typeof mergeReviews>,
+	interval = MIN_INTERVAL_MS,
+	rubric: JevContextRubricVersion = JEV_CONTEXT_RUBRIC,
+) {
 	if (!prepared.sample.keep || !prepared.sample.flag) throw new Error("The agreed sample needs both Keep and Flag labels.");
 	const examples = makeHoldoutExamples(prepared.items);
-	const rubric = JEV_CONTEXT_RUBRIC;
 	const baselineMeasurement = await measure(client, examples, 1, SEEDS[0], interval, rubric);
 	const measurements: (typeof baselineMeasurement)[] = [];
 	for (const seed of SEEDS) {
@@ -117,12 +121,18 @@ export async function evaluateHoldout(client: TypeSafeClient, prepared: ReturnTy
 
 async function main() {
 	const { values, positionals } = parseArgs({
-		options: { prepare: { type: "boolean" }, exclude: { type: "string", multiple: true } },
+		options: {
+			prepare: { type: "boolean" },
+			exclude: { type: "string", multiple: true },
+			rubric: { type: "string", default: JEV_CONTEXT_RUBRIC },
+		},
 		allowPositionals: true,
 	});
 	if (!positionals.length) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
 	}
+	if (!isJevContextRubric(values.rubric)) throw new Error("Use negativity-context-v1 or negativity-context-v2 for --rubric.");
+	const { rubric } = values;
 	const reviews = positionals.map(async (path) => {
 		const name = basename(path);
 		try {
@@ -142,6 +152,7 @@ async function main() {
 	const canBenchmark = sample.keep > 0 && sample.flag > 0;
 	if (values.prepare) {
 		console.log(JSON.stringify({
+			rubric,
 			sample,
 			canBenchmark,
 			plannedRequests: canBenchmark ? items.length + SEEDS.length * Math.ceil(items.length / PILOT_BATCH_SIZE) : 0,
@@ -151,7 +162,7 @@ async function main() {
 	if (!canBenchmark) throw new Error("After removing exclusions and conflicts, the sample needs both Keep and Flag labels.");
 	if (!process.env.TYPESAFE_API_KEY) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live holdout benchmark.");
 	const client = new TypeSafeClient({ baseURL: "https://api.typesafe.ai", retry: { maxRetries: 0 }, logLevel: "off" });
-	const report = await evaluateHoldout(client, prepared);
+	const report = await evaluateHoldout(client, prepared, MIN_INTERVAL_MS, rubric);
 	console.log(JSON.stringify({ sample, ...report }, null, 2));
 	if (!report.passed) process.exitCode = 2;
 }

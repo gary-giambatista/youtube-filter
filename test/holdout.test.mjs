@@ -45,6 +45,7 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	delete env.TYPESAFE_API_KEY;
 	const run = (...flags) => promisify(execFile)(process.execPath, ["eval/holdout.ts", ...flags, ...paths], { env });
 	const report = JSON.parse((await run("--prepare")).stdout);
+	assert.equal(report.rubric, "negativity-context-v1");
 	assert.equal(report.canBenchmark, true);
 	assert.equal(report.plannedRequests, 4);
 	assert.equal(report.sample.conflicts.length, 1);
@@ -54,7 +55,8 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	await writeFile(tsv, "calibration\tkeep\t A CAMERA REVIEW  \n");
 	await writeFile(json, JSON.stringify({ schema: HOLDOUT_SCHEMA, items: [{ title: "disputed headline", label: "keep" }] }));
 	const flags = ["--exclude", tsv, "--exclude", json];
-	const fresh = JSON.parse((await run("--prepare", ...flags)).stdout);
+	const fresh = JSON.parse((await run("--prepare", "--rubric", "negativity-context-v2", ...flags)).stdout);
+	assert.equal(fresh.rubric, "negativity-context-v2");
 	assert.equal(fresh.canBenchmark, false);
 	assert.equal(fresh.plannedRequests, 0);
 	assert.equal(fresh.sample.keep, 0);
@@ -67,10 +69,12 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	]);
 	assert.notEqual(fresh.sample.fingerprint, report.sample.fingerprint);
 	await assert.rejects(run(...flags), /sample needs both Keep and Flag labels/);
+	await assert.rejects(run("--prepare", "--rubric", "negativity-choice-v1"), /for --rubric/);
 });
 
 test("the holdout gate uses both batch orders and excludes disputed and previously reviewed titles from Jev", async () => {
 	const requests = [];
+	let questionsSeen;
 	const client = new TypeSafeClient({
 		apiKey: "test-api-key",
 		baseURL: "https://api.typesafe.ai",
@@ -78,7 +82,8 @@ test("the holdout gate uses both batch orders and excludes disputed and previous
 		logLevel: "off",
 		retry: { maxRetries: 0 },
 		fetch: async (_input, init) => {
-			const { state } = JSON.parse(init.body);
+			const { state, questions } = JSON.parse(init.body);
+			questionsSeen = questions;
 			const titles = Object.entries(state.titles);
 			requests.push(titles.length);
 			const answers = {};
@@ -96,6 +101,7 @@ test("the holdout gate uses both batch orders and excludes disputed and previous
 	const oldReview = { name: "old.json", items: [{ title: "Previously reviewed title", label: "keep" }] };
 	const prepared = mergeReviews([...reviews, oldReview], new Set(["previously reviewed title"]));
 	const report = await evaluateHoldout(client, prepared, 0);
+	assert.equal(report.rubric, "negativity-context-v1");
 	assert.deepEqual(requests, [1, 1, 2, 2]);
 	assert.deepEqual(report.cutoffs, { negativity: 0.89, context: 0.6 });
 	assert.equal(report.baseline.precision, 1);
@@ -108,4 +114,12 @@ test("the holdout gate uses both batch orders and excludes disputed and previous
 	assert.equal(report.strengthComparisons.strong.batched[0].falsePositiveIds.length, 1);
 	assert.equal(report.strengthComparisons.strong.batched[0].gate.passed, false);
 	assert.deepEqual(report.caseSources.t002, [{ file: 2, row: 3, label: "flag" }]);
+
+	requests.length = 0;
+	const candidate = await evaluateHoldout(client, prepared, 0, "negativity-context-v2");
+	assert.equal(candidate.rubric, "negativity-context-v2");
+	assert.deepEqual(requests, [1, 1, 2, 2]);
+	assert.match(questionsSeen.t002.instructions, /main reason to click/);
+	assert.match(questionsSeen.t002_context.instructions, /primarily offer concrete information/);
+	assert.deepEqual(candidate.batched[1].missingIds, ["t002"]);
 });

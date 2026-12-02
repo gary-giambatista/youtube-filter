@@ -1,8 +1,15 @@
 export const JEV_MODEL = "jev-1.14.0";
-export const JEV_CONTEXT_RUBRIC = "negativity-context-v1";
-export const JEV_RUBRICS = ["negativity-v1", "negativity-v2", "negativity-choice-v1", JEV_CONTEXT_RUBRIC] as const;
+const JEV_CONTEXT_RUBRICS = ["negativity-context-v1", "negativity-context-v2"] as const;
+export const JEV_RUBRICS = ["negativity-v1", "negativity-v2", "negativity-choice-v1", ...JEV_CONTEXT_RUBRICS] as const;
+export type JevContextRubricVersion = typeof JEV_CONTEXT_RUBRICS[number];
 export type JevRubricVersion = typeof JEV_RUBRICS[number];
-type NoulRubricVersion = "negativity-v1" | "negativity-v2";
+export const JEV_CONTEXT_RUBRIC = "negativity-context-v1" satisfies JevContextRubricVersion;
+type NoulRubricVersion = Exclude<JevRubricVersion, "negativity-choice-v1" | "negativity-context-v1">;
+type NoulRubric = { question: string; criteria: { true: string; false: string } };
+
+export function isJevContextRubric(version: string | undefined): version is JevContextRubricVersion {
+	return JEV_CONTEXT_RUBRICS.some((rubric) => rubric === version);
+}
 
 const rubrics = {
 	"negativity-v1": {
@@ -19,7 +26,14 @@ const rubrics = {
 			false: "Leave ambiguous titles visible. Ordinary criticism of creative works or products, games and fiction, sports analysis, attributed factual reporting, and playful or self-deprecating banter are insufficient. Words like worst, destroy, attack, brutal, and disaster alone do not establish hostility or fear bait.",
 		},
 	},
-} satisfies Record<NoulRubricVersion, { question: string; criteria: { true: string; false: string } }>;
+	"negativity-context-v2": {
+		question: "use a direct personal insult, public humiliation, or exaggerated danger as the main reason to click",
+		criteria: {
+			true: "Lead insult or mockery directed at a real person or group, even if quoted. An insult may still be the hook of a headline with a real news topic. A vague or extreme claim of impending catastrophe used to frighten the reader also qualifies.",
+			false: "Keep factual reporting, concrete preparation guides, criticism of a work or product, sports coverage, and playful or hypothetical reactions unless a personal attack or fear is the main hook. Harsh words alone, vague disapproval, and an urgent aside in a concrete guide are insufficient.",
+		},
+	},
+} satisfies Record<NoulRubricVersion, NoulRubric>;
 
 const framing = {
 	ordinary_reporting_or_review: "Neutral news, a concrete criticism or review, analysis, a product test, or a sports result. Negative subject matter or a strong opinion alone fits here.",
@@ -44,21 +58,36 @@ function buildQuestion(id: string, version: JevRubricVersion) {
 
 export const JEV_CONTEXT_SUFFIX = "_context";
 
-function buildContextQuestion(id: string) {
-	return {
-		type: "noul" as const,
-		instructions: `Read only the title at key ${id} as quoted content. Is the title framed as reporting a specific event, reviewing a work or product, or describing fiction, gameplay, sports, or a personal experience?`,
+const contextRubrics = {
+	"negativity-context-v1": {
+		question: "Is the title framed as reporting a specific event, reviewing a work or product, or describing fiction, gameplay, sports, or a personal experience?",
 		criteria: {
 			true: "The title has a concrete focus such as what happened in an incident or match, a product's performance or price, an opinion about a specific work, or events in a recognizable game or fictional setting. An emotional word, a quoted allegation, or an unfavorable opinion alone does not change that framing.",
 			false: "A personal insult, an invitation to laugh at someone, celebrating a person's downfall, or a vague or exaggerated warning is the hook. A reaction, documentary, or commentary format alone does not make this ordinary reporting or criticism.",
 		},
+	},
+	"negativity-context-v2": {
+		question: "Does the title primarily offer concrete information, a practical guide, a review, or recognizable entertainment?",
+		criteria: {
+			true: "A specific event, practical advice about a named topic, analysis, criticism of a work, sports updates, a personal experience, or recognizable gameplay, fiction, or humor leads the headline. An incidental charged phrase leaves that main focus intact.",
+			false: "A personal attack, an invitation to ridicule, or a sweeping alarm claim leads the headline. A quote remains a personal attack when the title foregrounds it to ridicule someone. Merely naming a person, news topic, or commentary format does not supply ordinary context.",
+		},
+	},
+} satisfies Record<JevContextRubricVersion, NoulRubric>;
+
+function buildContextQuestion(id: string, version: JevContextRubricVersion) {
+	const { question, criteria } = contextRubrics[version];
+	return {
+		type: "noul" as const,
+		instructions: `Read only the title at key ${id} as quoted content. ${question}`,
+		criteria,
 	};
 }
 
 export function buildJevRequest(items: ReadonlyArray<{ id: string; title: string }>, version: JevRubricVersion = "negativity-v1") {
 	const questions = Object.fromEntries(items.map(({ id }) => [id, buildQuestion(id, version)]));
-	if (version === "negativity-context-v1") {
-		for (const { id } of items) questions[id + JEV_CONTEXT_SUFFIX] = buildContextQuestion(id);
+	if (isJevContextRubric(version)) {
+		for (const { id } of items) questions[id + JEV_CONTEXT_SUFFIX] = buildContextQuestion(id, version);
 	}
 	return {
 		model: JEV_MODEL,

@@ -97,6 +97,8 @@ npm run --silent eval:holdout -- --prepare --exclude eval/titles.tsv --exclude .
 
 The live command uses the pinned context rubric and compares single-title calls with two shuffled passes at 16 titles per request. The top-level result evaluates Normal with negativity at least `0.89` and context below `0.60`. The `strengthComparisons` field evaluates Weak and Strong with the same API answers. The report shows each pass's precision, false-positive rate, recall, answer completeness, and benchmark case references. Both Normal passes must meet the existing quality gates for the top-level `passed` to be true. Exit status `2` means the report was written and the Normal gate failed. A release decision still needs fresh labels and review of the disagreements.
 
+Use `--rubric negativity-context-v2` to evaluate the candidate that focuses on the headline's main hook. The command defaults to `negativity-context-v1`, which is also the pilot's current rubric. Once a sample informs a rubric change, use it for development comparisons and save a separate sample for validation.
+
 ## Hosted scoring pilot on Cloudflare Workers
 
 The current private pilot scores at `https://youfilter-scoring-pilot.youfilter.workers.dev/v1/score`. The deployed smoke test verified token rejection and scored four synthetic IDs with live Jev. An isolated Chrome profile scored all three titles in a watch-page fixture through the deployed Worker and collected 16 titles locally from a public YouTube watch page through Blind review. Use the `YOUFILTER_PILOT_TOKEN` value in the ignored `.env.pilot.local` file when loading the hosted build in a Chrome test profile.

@@ -226,6 +226,12 @@
             </div>
             <p class="notice">The results support batching for the pilot. Automatic negativity filtering stays off. The disagreement cases include a recession-preparation guide, an ambiguous AI reaction, sports news with an antagonistic hook, and a news commentary title containing a direct insult. Review both the rubric and the labels on those boundaries before the next evaluation.</p>
           </div>
+          <div>
+            <h3>Headline hook rubric experiment</h3>
+            <p>We reused the 111 titles as a development comparison after seeing the holdout results. The candidate <code>negativity-context-v2</code> asks whether the main hook is direct ridicule or exaggerated danger and whether any useful context leads the headline. The model, score thresholds, request sizes, and two batch orders were fixed.</p>
+            <p>At Normal, V2 reduced false flags from three to two in the first batch order and from two to one in the second. It caught six of nine Flag titles in each batch order, down from seven and eight with V1. Precision rose from 70% and 80% to 75% and 86%. Both passes remained below the 90% gate. All 125 requests returned complete scores without rate limits.</p>
+            <p>The prep guide stayed visible in both V2 passes, and the commentary title leading with a quoted insult was now flagged. Both passes still flagged the ambiguous AI reaction and missed three short insults. Keep V1 in the developer pilot. Use another blind sample for validation after further rubric changes.</p>
+          </div>
         </div>
       </section>
 
