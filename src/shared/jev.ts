@@ -1,6 +1,9 @@
 export const JEV_MODEL = "jev-1.14.0";
 const JEV_CONTEXT_RUBRICS = ["negativity-context-v1", "negativity-context-v2"] as const;
-export const JEV_RUBRICS = ["negativity-v1", "negativity-v2", "negativity-choice-v1", ...JEV_CONTEXT_RUBRICS] as const;
+export const JEV_CONFIRMATION_RUBRIC = "negativity-confirm-v1";
+export const JEV_RUBRICS = [
+	"negativity-v1", "negativity-v2", "negativity-choice-v1", ...JEV_CONTEXT_RUBRICS, JEV_CONFIRMATION_RUBRIC,
+] as const;
 export type JevContextRubricVersion = typeof JEV_CONTEXT_RUBRICS[number];
 export type JevRubricVersion = typeof JEV_RUBRICS[number];
 export const JEV_CONTEXT_RUBRIC = "negativity-context-v1" satisfies JevContextRubricVersion;
@@ -31,6 +34,13 @@ const rubrics = {
 		criteria: {
 			true: "Lead insult or mockery directed at a real person or group, even if quoted. An insult may still be the hook of a headline with a real news topic. A vague or extreme claim of impending catastrophe used to frighten the reader also qualifies.",
 			false: "Keep factual reporting, concrete preparation guides, criticism of a work or product, sports coverage, and playful or hypothetical reactions unless a personal attack or fear is the main hook. Harsh words alone, vague disapproval, and an urgent aside in a concrete guide are insufficient.",
+		},
+	},
+	"negativity-confirm-v1": {
+		question: "clearly use a targeted personal attack or an alarming claim of severe danger as its main hook",
+		criteria: {
+			true: "The title directly demeans a person or group, invites their humiliation, or presents imminent catastrophe as a fact to provoke fear. Short insults aimed at someone qualify even without a name. A quoted insult qualifies when it leads the headline.",
+			false: "Give an ambiguous title the benefit of the doubt. Vague disapproval without a target, a playful reaction, a rhetorical or speculative question, a practical guide with an urgency tagline, and charged language incidental to concrete reporting or advice are insufficient.",
 		},
 	},
 } satisfies Record<NoulRubricVersion, NoulRubric>;

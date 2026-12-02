@@ -99,6 +99,8 @@ The live command uses the pinned context rubric and compares single-title calls 
 
 Use `--rubric negativity-context-v2` to evaluate the candidate that focuses on the headline's main hook. The command defaults to `negativity-context-v1`, which is also the pilot's current rubric. Once a sample informs a rubric change, use it for development comparisons and save a separate sample for validation.
 
+Use `--confirm-borderline` to test a second Jev pass on titles Normal would flag and Weak would keep. These titles have a negativity score of at least 89% and below 95%, with ordinary context below 60%. The second pass requires a confirmation score of at least 90%. It keeps the title visible if the confirmation is missing or falls below that threshold. Read `borderlineConfirmation` for how many titles were checked, the extra requests, and the revised quality result. The top-level result and exit status still describe the original comparison. With `--prepare`, `maximumConfirmationRequests` is an upper bound on extra calls. This experiment runs through the benchmark.
+
 ## Hosted scoring pilot on Cloudflare Workers
 
 The current private pilot scores at `https://youfilter-scoring-pilot.youfilter.workers.dev/v1/score`. The deployed smoke test verified token rejection and scored four synthetic IDs with live Jev. An isolated Chrome profile scored all three titles in a watch-page fixture through the deployed Worker and collected 16 titles locally from a public YouTube watch page through Blind review. Use the `YOUFILTER_PILOT_TOKEN` value in the ignored `.env.pilot.local` file when loading the hosted build in a Chrome test profile.

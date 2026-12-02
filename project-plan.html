@@ -232,6 +232,12 @@
             <p>At Normal, V2 reduced false flags from three to two in the first batch order and from two to one in the second. It caught six of nine Flag titles in each batch order, down from seven and eight with V1. Precision rose from 70% and 80% to 75% and 86%. Both passes remained below the 90% gate. All 125 requests returned complete scores without rate limits.</p>
             <p>The prep guide stayed visible in both V2 passes, and the commentary title leading with a quoted insult was now flagged. Both passes still flagged the ambiguous AI reaction and missed three short insults. Keep V1 in the developer pilot. Use another blind sample for validation after further rubric changes.</p>
           </div>
+          <div>
+            <h3>Confirming borderline flags</h3>
+            <p>The optional benchmark pass rechecks titles that Normal flags and Weak keeps. Those titles have primary negativity of at least 89% and below 95%, with ordinary context below 60%. The confirmation asks whether the title clearly leads with a personal attack or alarmist claim and requires a score of at least 90%. Missing answers leave the title visible.</p>
+            <p>Replaying the recorded decisions on the 111-title development sample sent five titles per batch order for confirmation. Each pass rose from seven to eight requests. False flags fell from three to one in order A and from two to zero in order B. Both passes caught seven of nine Flag titles. That held order A steady and lost one correct flag in order B. Precision was 87.5% and 100%, so the two passes still missed the release gate.</p>
+            <p>On the separate 64-title development sample, the live benchmark added one request and rechecked three titles in each batch order. The original passes had zero false flags and caught seven and six of eight Flag titles. Confirmation still produced zero false flags and caught five and three. Keep confirmation as a benchmark option while evaluating ways to retain more correct flags.</p>
+          </div>
         </div>
       </section>
 

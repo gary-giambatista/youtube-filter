@@ -5,13 +5,14 @@ import { basename, extname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { isJevContextRubric, JEV_CONTEXT_RUBRIC, JEV_MODEL, type JevContextRubricVersion } from "../src/shared/jev.ts";
+import { isJevContextRubric, JEV_CONFIRMATION_RUBRIC, JEV_CONTEXT_RUBRIC, JEV_MODEL, type JevContextRubricVersion } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
-import { NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
+import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
 import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeHoldoutExamples, measure, MIN_INTERVAL_MS, QUALITY_GATE, readExamples, summarize } from "./jev.ts";
 
 const SEEDS = ["a", "b"];
+const CONFIRMATION_CUTOFF = 0.9;
 
 type ReviewExport = { name: string; items: HoldoutItem[] };
 type SourceLabel = { file: number; row: number; label: HoldoutLabel };
@@ -82,6 +83,7 @@ export async function evaluateHoldout(
 	prepared: ReturnType<typeof mergeReviews>,
 	interval = MIN_INTERVAL_MS,
 	rubric: JevContextRubricVersion = JEV_CONTEXT_RUBRIC,
+	confirmBorderline = false,
 ) {
 	if (!prepared.sample.keep || !prepared.sample.flag) throw new Error("The agreed sample needs both Keep and Flag labels.");
 	const examples = makeHoldoutExamples(prepared.items);
@@ -106,11 +108,48 @@ export async function evaluateHoldout(
 		};
 	}
 
+	const normal = summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.normal);
+	async function confirmBatches() {
+		const batched = [];
+		const { normal: cutoff, weak } = NEGATIVITY_MATCH_STRENGTHS;
+		for (const measurement of measurements) {
+			const candidates = examples.filter(({ id }) => {
+				const score = measurement.scores.get(id);
+				return score !== undefined && score < weak
+					&& matchesNegativity(score, measurement.contextScores?.get(id), cutoff);
+			});
+			if (interval && candidates.length) await delay(interval);
+			const checked = await measure(client, candidates, PILOT_BATCH_SIZE, measurement.seed, interval, JEV_CONFIRMATION_RUBRIC);
+			const scores = new Map(measurement.scores);
+			for (const { id } of candidates) {
+				const confirmation = checked.scores.get(id);
+				if (confirmation === undefined) scores.delete(id);
+				else if (confirmation < CONFIRMATION_CUTOFF) scores.set(id, 0);
+			}
+			const summary = summarize(examples, {
+				...measurement, scores, unexpectedIds: measurement.unexpectedIds + checked.unexpectedIds,
+			}, cutoff, baselineMeasurement);
+			batched.push({
+				...summary,
+				gate: checkQualityGate(summary, normal.baseline),
+				confirmation: {
+					checkedIds: candidates.map(({ id }) => id),
+					requests: checked.requests,
+					inputTokens: checked.inputTokens,
+					rateLimited: checked.rateLimited,
+					failed: checked.failed,
+				},
+			});
+		}
+		return { rubric: JEV_CONFIRMATION_RUBRIC, cutoff: CONFIRMATION_CUTOFF, passed: batched.every(({ gate }) => gate.passed), batched };
+	}
+
 	return {
 		model: JEV_MODEL,
 		rubric,
 		criteria: QUALITY_GATE,
-		...summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.normal),
+		...normal,
+		...(confirmBorderline && { borderlineConfirmation: await confirmBatches() }),
 		strengthComparisons: {
 			weak: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.weak),
 			strong: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.strong),
@@ -125,14 +164,16 @@ async function main() {
 			prepare: { type: "boolean" },
 			exclude: { type: "string", multiple: true },
 			rubric: { type: "string", default: JEV_CONTEXT_RUBRIC },
+			"confirm-borderline": { type: "boolean" },
 		},
 		allowPositionals: true,
 	});
 	if (!positionals.length) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--confirm-borderline] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
 	}
 	if (!isJevContextRubric(values.rubric)) throw new Error("Use negativity-context-v1 or negativity-context-v2 for --rubric.");
 	const { rubric } = values;
+	const confirmBorderline = values["confirm-borderline"];
 	const reviews = positionals.map(async (path) => {
 		const name = basename(path);
 		try {
@@ -151,18 +192,20 @@ async function main() {
 	const sample = { ...prepared.sample, exclusionFiles: exclusionFiles.map(({ name }) => name) };
 	const canBenchmark = sample.keep > 0 && sample.flag > 0;
 	if (values.prepare) {
+		const batchRequests = canBenchmark ? SEEDS.length * Math.ceil(items.length / PILOT_BATCH_SIZE) : 0;
 		console.log(JSON.stringify({
 			rubric,
 			sample,
 			canBenchmark,
-			plannedRequests: canBenchmark ? items.length + SEEDS.length * Math.ceil(items.length / PILOT_BATCH_SIZE) : 0,
+			plannedRequests: canBenchmark ? items.length + batchRequests : 0,
+			...(confirmBorderline && { maximumConfirmationRequests: batchRequests }),
 		}, null, 2));
 		return;
 	}
 	if (!canBenchmark) throw new Error("After removing exclusions and conflicts, the sample needs both Keep and Flag labels.");
 	if (!process.env.TYPESAFE_API_KEY) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live holdout benchmark.");
 	const client = new TypeSafeClient({ baseURL: "https://api.typesafe.ai", retry: { maxRetries: 0 }, logLevel: "off" });
-	const report = await evaluateHoldout(client, prepared, MIN_INTERVAL_MS, rubric);
+	const report = await evaluateHoldout(client, prepared, MIN_INTERVAL_MS, rubric, confirmBorderline);
 	console.log(JSON.stringify({ sample, ...report }, null, 2));
 	if (!report.passed) process.exitCode = 2;
 }
