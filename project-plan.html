@@ -129,6 +129,7 @@
         <li><a href="#hosting">Hosting and cost</a></li>
         <li><a href="#milestones">Milestones</a></li>
         <li><a href="#store-review">Chrome Web Store review</a></li>
+        <li><a href="#premium">Accounts and Premium</a></li>
       </ul>
     </nav>
     <main id="plan" tabindex="-1">
@@ -138,7 +139,7 @@
           <p><strong>Fix discovery and failure handling first.</strong> Use a mock classifier to recover the existing Chrome extension flow. Add plain TypeScript as you touch settings, messages, and the new API. Revisit Effect if coordinating provider calls, retries, and cancellation becomes hard to maintain. <a href="https://effect.website/docs/v4/getting-started/why-effect">Effect documentation</a></p>
           <p><strong>Try Jev in a small TypeScript Cloudflare Worker.</strong> Use the official SDK for a local experiment and the documented HTTP endpoint from the Worker. Start with the browser cache. Keep Jake’s Rust backend in Git as a reference and as a route back to a container deployment if needed.</p>
         </div>
-        <p class="notice">Revival scope follows the existing popup and settings. Search results, custom filters, accounts, and billing can follow after the existing surfaces work again. See <a href="README.md">README</a> and <a href="plans.md">earlier project notes</a>.</p>
+        <p class="notice">Automatic negativity filtering is the first public release target. Use the Shorts-only package as a local test build while qualifying the core filter. Custom semantic tags, accounts, and billing follow the baseline. See <a href="README.md">README</a> and <a href="plans.md">earlier project notes</a>.</p>
       </section>
 
       <section id="progress" aria-labelledby="progress-title">
@@ -372,13 +373,15 @@
           <li><h3>Evaluate Jev and settle the batch size</h3><p>Get an account key for the local trial, write and label the rubric, and run single-title and small-batch comparisons on the same fixtures. Choose the model, threshold, and batch size from the results.</p><p class="gate">Done when the held-out comparison meets the quality gates, or the service uses the paced single-title fallback with a documented call budget.</p></li>
           <li><h3>Wire the typed API and launch a private pilot</h3><p>Add the Worker, versioned API, browser cache, timeout policy, and request metrics. Verify contract handling for missing results, duplicate titles, <code>429</code>s, and service-worker restarts. Test an unpacked build against the hosted endpoint.</p><p class="gate">Done when real titles flow end to end, both cache hits and request counts match expectations, and a provider outage leaves the feed usable.</p></li>
           <li><h3>Refresh the extension popup</h3><p>Give Hide Shorts the main position, use YouFilter’s existing icon and colors, and support light and dark themes and native keyboard interaction. Include the recommendation scoring and review panel in developer pilot builds.</p></li>
-          <li><h3>Prepare the Chrome Web Store update</h3><p>Chrome loaded the 0.3 review ZIP and applied the Shorts toggle immediately on a watch-page fixture. It restored v0.2 preferences and preserved older filter settings. The redesigned popup is in the 0.3.1 review ZIP. The <a href="#store-review">store review notes</a> describe the package, proposed listing, and privacy update.</p><p class="gate">Ready for submission after confirming the version in the owner’s dashboard and verifying that the live policy, listing, and screenshots describe the packaged release.</p></li>
-          <li><h3>Qualify automatic negativity filtering</h3><p>Verify fresh holdout results, confirm provider retention and log settings, and prepare the user-facing disclosure and opt-in. The <a href="README.md#data-handling-for-release-review">data-handling notes</a> and pause runbook document the current private pilot.</p></li>
+          <li><h3>Qualify automatic negativity filtering</h3><p>Test automatic scoring in the private pilot. Verify fresh holdout results, confirm provider retention and log settings, and prepare the user-facing disclosure and opt-in. The <a href="README.md#data-handling-for-release-review">data-handling notes</a> and pause runbook document the current private pilot.</p></li>
+          <li><h3>Prepare the Chrome Web Store update</h3><p>The 0.3.1 review ZIP verified the redesigned popup, local Shorts behavior, and v0.2 preference compatibility. Refresh the <a href="#store-review">store review materials</a> once the release candidate includes negativity filtering.</p><p class="gate">Ready for submission after negativity passes release checks, the owner confirms the store version, and the live policy, listing, and screenshots describe the packaged release.</p></li>
+          <li><h3>Add custom tags and Premium</h3><p>Use the built-in negativity filter as the baseline for user-defined tags. Build the <a href="#premium">website sign-in, checkout, and extension access flow</a> when custom tags are ready.</p></li>
         </ol>
       </section>
 
       <section id="store-review" aria-labelledby="store-review-title">
         <h2 id="store-review-title">Chrome Web Store review</h2>
+        <p class="notice">The copy, screenshots, policy draft, and marketing preview below document the Shorts-only test package. Update them for the negativity release, including the hosted title-scoring disclosure and opt-in.</p>
         <div class="stack">
           <div>
             <h3>Listing and reviewer copy</h3>
@@ -404,9 +407,42 @@
             <h3>Release checks</h3>
             <p>As of December 3, 2026, the public policy linked from the manifest homepage still describes server requests and a one-year response cache. Host and link the <a href="privacy-policy.html">policy draft for the Shorts-only build</a> before submission. Say which versions each policy covers so users of older installations can still find the terms for their version. The draft uses the contact already listed on the project site.</p>
             <p>Confirm the existing Chrome Web Store item and its version in the owner’s dashboard. Use <code>npm run package:extension -- --version 0.3.1</code> for candidate review, and set the submission version based on the dashboard. The existing icon is 128 × 128. <a href="https://developer.chrome.com/docs/webstore/prepare">Packaging requirements</a> · <a href="https://developer.chrome.com/docs/webstore/cws-dashboard-listing">Listing assets</a></p>
-            <p>The local <code>revival/shorts-first-site</code> branch of the marketing repository updates the homepage copy, shows the Shorts toggle in both states, and links to the release policy at <code>/privacy-policy/shorts</code>. The March 2025 policy remains available at its original path. The live site still showcases AI negativity filtering. <a href="https://github.com/gary-giambatista/youfilter">Marketing repository</a> · <a href="https://youfilter.vercel.app/">Live site</a></p>
-            <p>The marketing preview updates the old Next.js lockfile to the maintained 15.5.29 release. The production dependency audit still reports Next.js’s PostCSS dependency and the older Supabase Auth dependency. Review those before deploying the marketing update, including the auth routes if the next patch changes their dependencies. <a href="https://nextjs.org/support-policy">Next.js support policy</a></p>
+            <p>The marketing branch <code>revival/shorts-first-site</code> updates the homepage copy, shows the Shorts toggle in both states, and links to the release policy at <code>/privacy-policy/shorts</code>. The March 2025 policy remains available at its original path. <a href="https://github.com/gary-giambatista/youfilter/tree/revival/shorts-first-site">Marketing branch</a> · <a href="https://youfilter.vercel.app/">Live site</a></p>
+            <p>The marketing branch uses Next.js 16.5.0 and updated Supabase and PostCSS packages. The local production build passed on Node 24 and npm reported zero known advisories. Chrome verified the homepage demo and both privacy links, plus sign-in, session refresh, and the password-recovery callback against a local Supabase fixture. <a href="https://nextjs.org/docs/app/guides/upgrading/version-16">Next.js 16 upgrade guide</a></p>
+            <p>On December 3, 2026, the protected Vercel Preview built commit <code>7266fae</code> on Node 26. Vercel selected that version from the app’s <code>&gt;=22</code> range. The hosted preview served the updated homepage and both privacy policies. Signed-out visitors reached sign-in from the protected route, and the callback reached its requested page on the same site. The old Supabase project is paused and its data can be recovered from a downloadable backup. The Shorts-only release uses a public marketing site and local preferences, so remove the starter account routes and their runtime dependency before publishing it. The public homepage still serves the earlier release. <a href="https://youfilter-oehyis3xu-garygiambatistas-projects.vercel.app/">Protected marketing preview</a> · <a href="https://supabase.com/docs/guides/local-development/restoring-downloaded-backup">Supabase backup recovery</a></p>
             <p class="refs"><a href="https://youfilter.vercel.app/privacy-policy">Current public policy</a> <a href="https://chrome.google.com/webstore/devconsole">Chrome Web Store Developer Dashboard</a></p>
+          </div>
+        </div>
+      </section>
+
+      <section id="premium" aria-labelledby="premium-title">
+        <h2 id="premium-title">Accounts and Premium</h2>
+        <p class="notice">Offer Shorts and the built-in negativity filter as the free baseline. Add sign-in and billing when custom semantic tags are ready.</p>
+        <div class="stack">
+          <div>
+            <h3>Custom tags and pricing</h3>
+            <p>Let users describe what they want to hide, such as “celebrity gossip” or “crypto price predictions.” Show which titles match before the tag starts hiding cards. Reuse the baseline’s strength, blur, hide, and reveal controls. Give each tag its own matching criteria and examples so ordinary-context rules for negativity do not carry over by default.</p>
+            <p>Start with one Premium subscription for custom tags. Set a clear included scoring allowance after measuring usage, cache hits, and provider cost in the pilot. Keep billing predictable and explain what happens at the allowance limit. <a href="https://developer.chrome.com/docs/webstore/program-policies/accepting-payment">Chrome Web Store payment disclosures</a></p>
+          </div>
+          <div>
+            <h3>Sign in, subscribe, and use Premium</h3>
+            <ol>
+              <li><strong>Sign in from the popup.</strong> Start the web sign-in with <code>chrome.identity.launchWebAuthFlow()</code>. Register the exact callback from <code>chrome.identity.getRedirectURL()</code> for each release and development extension ID. Use an OAuth authorization code with PKCE and validate the returned <code>state</code> before the extension exchanges the one-time code for its session. <a href="https://developer.chrome.com/docs/extensions/reference/api/identity">Chrome Identity API</a> · <a href="https://supabase.com/docs/guides/auth/oauth-server/oauth-flows">Supabase OAuth flows</a></li>
+              <li><strong>Subscribe and manage billing on the website.</strong> Create a Stripe Checkout session for the signed-in YouFilter user. Map the Stripe customer ID to the app’s stable user ID. Open Stripe’s customer portal from the web account page for billing changes and cancellation. <a href="https://docs.stripe.com/checkout/fulfillment">Stripe Checkout fulfillment</a> · <a href="https://docs.stripe.com/customer-management">Stripe customer portal</a></li>
+              <li><strong>Update access from Stripe.</strong> Verify webhook signatures and reconcile the subscription with Stripe’s current state. Store the user’s active features and any access expiry in Postgres. Apply updates safely when Stripe retries or delivers events out of order. <a href="https://docs.stripe.com/webhooks">Stripe webhooks</a></li>
+              <li><strong>Refresh access in Chrome.</strong> Read access from the app when the popup opens or after checkout. If hosted scoring is a paid feature, the Cloudflare Worker verifies the extension’s access token and checks the user’s entitlement and request limit before calling Jev. Signing in on a new device links that installation to the same account.</li>
+            </ol>
+          </div>
+          <div>
+            <h3>Recommended stack</h3>
+            <ul>
+              <li><strong>Chrome and TypeScript.</strong> Keep the current Vite extension and use Chrome Identity for sign-in. Register the extension as a public OAuth client. Keep Stripe credentials and privileged database keys on the server.</li>
+              <li><strong>Next.js on Vercel.</strong> Use the existing web app for accounts and billing. Use Route Handlers for Checkout, customer portal sessions, Stripe webhooks, and reading entitlements. <a href="https://nextjs.org/docs/app/getting-started/route-handlers">Next.js Route Handlers</a></li>
+              <li><strong>Supabase Auth and Postgres.</strong> Start with one project for user identity, the Stripe customer mapping, and entitlements. Keep writes server-side and use row-level security for user-scoped reads. The Worker can verify tokens with the provider’s public signing keys and check the issuer, audience, expiry, and registered extension client before trusting the user ID. <a href="https://supabase.com/docs/guides/auth/oauth-server">Supabase OAuth and token security</a></li>
+              <li><strong>Stripe and the existing Cloudflare Worker.</strong> Use Stripe for checkout and billing, and keep the Worker as the scoring gateway to TypeSafe. Put the first billing flow through Stripe test mode before accepting payments.</li>
+            </ul>
+            <p>Clerk is a strong alternative if prebuilt auth screens and session sync between the site and extension are the priority. Its Chrome SDK is React-oriented, while the current popup uses plain TypeScript. Supabase also provides the Postgres database this flow needs. <a href="https://clerk.com/docs/reference/chrome-extension/overview">Clerk Chrome SDK</a> · <a href="https://clerk.com/docs/guides/sessions/sync-host">Clerk session sync</a></p>
+            <p>Start by testing the installed extension ID and the exact Chrome callback against a test auth project. Supabase pauses inactive Free projects, so choose a production tier that stays available before accepting payments. Verify purchase, duplicate billing events, cancellation, and a second installation with the same account. <a href="https://supabase.com/pricing">Supabase pricing and availability</a></p>
           </div>
         </div>
       </section>
