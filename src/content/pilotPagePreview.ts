@@ -1,4 +1,4 @@
-import { PILOT_AUTO_CHANGED, PILOT_AUTO_SCORE, PILOT_AUTO_STATE, PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
+import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_SCORE, PILOT_AUTO_STATE, PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotPreviewOptions, readPilotPreviewRows,
 	type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewState } from "../shared/pilot";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
@@ -8,17 +8,24 @@ import { extractVideo, feedVideos, findFeed, findShorts, isRecommendationRoute, 
 
 type Snapshot = { id: string; cards: { element: Element; video: Video }[] };
 type PreviewCard = { video: Video; effect: PilotPreviewEffect; button?: HTMLButtonElement };
-type ActivePreview = Omit<PilotPreviewState, "id" | "count"> & { snapshot: Snapshot; automatic?: boolean };
+type ActivePreview = Omit<PilotPreviewState, "id" | "count"> & { snapshot: Snapshot };
 const blurClass = "yt-pilot-preview-blur";
 const hideClass = "yt-pilot-preview-hide";
+const AUTOMATIC_LOOKAHEAD_PX = 300;
+const AUTOMATIC_BATCH_DELAY_MS = 125;
+
+function* availableCards(feed: Element | undefined) {
+	if (!feed) return;
+	const shorts = findShorts(feed);
+	for (const card of feedVideos(feed)) {
+		if (!shorts.has(card.element)) yield card;
+	}
+}
 
 function collectCards(feed: Element | undefined) {
 	const near = new Map<string, Snapshot["cards"][number]>();
 	const above = new Map<string, Snapshot["cards"][number]>();
-	if (!feed) return [];
-	const shorts = findShorts(feed);
-	for (const card of feedVideos(feed)) {
-		if (shorts.has(card.element)) continue;
+	for (const card of availableCards(feed)) {
 		const group = card.element.getBoundingClientRect().bottom < 0 ? above : near;
 		if (group.size < PILOT_BATCH_SIZE && !group.has(card.video.title)) group.set(card.video.title, card);
 		if (near.size >= PILOT_BATCH_SIZE) break;
@@ -27,6 +34,23 @@ function collectCards(feed: Element | undefined) {
 		if (!near.has(title)) near.set(title, card);
 	}
 	return [...near.values()].slice(0, PILOT_BATCH_SIZE);
+}
+
+function collectAutomaticTitles(feed: Element, attempted: ReadonlySet<string>, revealed: ReadonlySet<string>) {
+	const visible = new Set<string>();
+	const nearby = new Set<string>();
+	for (const { element, video } of availableCards(feed)) {
+		if (attempted.has(video.title) || revealed.has(video.id)) continue;
+		const { top, bottom, width, height } = element.getBoundingClientRect();
+		if (width <= 0 || height <= 0 || bottom < 0 || top > window.innerHeight + AUTOMATIC_LOOKAHEAD_PX) continue;
+		if (top <= window.innerHeight) {
+			visible.add(video.title);
+			if (visible.size === PILOT_BATCH_SIZE) break;
+		} else if (nearby.size < PILOT_BATCH_SIZE) {
+			nearby.add(video.title);
+		}
+	}
+	return [...new Set([...visible, ...nearby])].slice(0, PILOT_BATCH_SIZE);
 }
 
 function sameVideo(video: Video | undefined, captured: Video) {
@@ -40,7 +64,13 @@ export function initializePilotPagePreview() {
 	let lastAppliedSnapshot: Snapshot | undefined;
 	let activePreview: ActivePreview | undefined;
 	let automaticEnabled = false;
-	let automaticAttempted = false;
+	let automaticSuspended = false;
+	let automaticTimer: number | undefined;
+	let automaticInFlight = false;
+	let automaticBatches = 0;
+	let automaticRetryAt = 0;
+	let automaticPreview: ActivePreview | undefined;
+	const automaticAttempted = new Set<string>();
 	let automaticRevision = 0;
 	let receivedAutomaticSetting = false;
 	let hoverMode: PilotHoverMode = "blur";
@@ -126,16 +156,26 @@ export function initializePilotPagePreview() {
 		if (feed !== activeFeed || route !== activeRoute) {
 			if (route !== activeRoute) {
 				revealed.clear();
-				automaticAttempted = false;
+				automaticAttempted.clear();
+				automaticBatches = 0;
+				automaticRetryAt = 0;
+				automaticSuspended = false;
+				automaticPreview = undefined;
 			}
-			automaticRevision++;
+			cancelAutomaticBatch();
 			activeFeed = feed;
 			activeRoute = route;
 			snapshot = undefined;
 			lastAppliedSnapshot = undefined;
 			activePreview = undefined;
 			clearPreviews();
-			tryAutomatic();
+			restoreAutomaticPreview();
+			scheduleAutomatic();
+			return;
+		}
+		if (activePreview?.automatic) {
+			renderPreview(activePreview);
+			scheduleAutomatic();
 			return;
 		}
 		let removed = false;
@@ -150,7 +190,7 @@ export function initializePilotPagePreview() {
 		if (removed) hover.refresh();
 		syncThumbnailCovers();
 		updateRecovery();
-		tryAutomatic();
+		scheduleAutomatic();
 	}
 
 	function applyPreview(element: Element, video: Video, effect: PilotPreviewEffect) {
@@ -181,11 +221,17 @@ export function initializePilotPagePreview() {
 		const flagged = new Set(preview.rows.filter(({ score }) =>
 			matchesNegativity(score?.negativity, score?.context, threshold)).map(({ title }) => title));
 		const wanted = new Map<Element, Video>();
-		for (const { element, video } of preview.snapshot.cards) {
-			if (flagged.has(video.title) && !revealed.has(video.id) && stillMatches(element, video)) wanted.set(element, video);
+		if (flagged.size) {
+			const candidates = preview.automatic ? availableCards(activeFeed) : preview.snapshot.cards;
+			for (const { element, video } of candidates) {
+				if (flagged.has(video.title) && !revealed.has(video.id) && (preview.automatic || stillMatches(element, video))) {
+					wanted.set(element, video);
+				}
+			}
 		}
 		for (const [element, card] of displayed) {
-			if (card.effect !== effect || !wanted.has(element)) removePreview(element, card);
+			if (card.effect !== effect || !sameVideo(wanted.get(element), card.video)) removePreview(element, card);
+			else if (card.button && !element.contains(card.button)) element.append(card.button);
 		}
 		for (const [element, video] of wanted) {
 			if (!displayed.has(element)) applyPreview(element, video, effect);
@@ -197,36 +243,84 @@ export function initializePilotPagePreview() {
 		return displayed.size;
 	}
 
-	function tryAutomatic() {
-		if (!automaticEnabled || automaticAttempted || activePreview || !activeFeed) return;
-		const cards = collectCards(activeFeed);
-		if (!cards.length) return;
-		automaticAttempted = true;
-		const source = { id: crypto.randomUUID(), cards };
-		const revision = automaticRevision;
-		const titles = cards.map(({ video }) => video.title);
-		void chrome.runtime.sendMessage({ type: PILOT_AUTO_SCORE, titles }).then((result: unknown) => {
-			if (revision !== automaticRevision || !automaticEnabled || activePreview
-				|| activeRoute !== location.pathname + location.search || activeFeed !== findFeed(location.pathname)) return;
-			const rows = result && typeof result === "object" && "rows" in result ? readPilotPreviewRows(result.rows) : undefined;
-			const expected = new Set(titles);
-			if (!rows?.some(({ score }) => score) || rows.some(({ title }) => !expected.has(title))) return;
-			activePreview = { snapshot: source, rows, options: { strength: "normal", effect: "blur", hover: "blur" },
-				simulated: false, automatic: true };
+	function cancelAutomaticBatch() {
+		automaticRevision++;
+		window.clearTimeout(automaticTimer);
+		automaticTimer = undefined;
+	}
+
+	function restoreAutomaticPreview() {
+		if (automaticEnabled && automaticPreview && !activePreview && !automaticSuspended) {
+			activePreview = automaticPreview;
 			renderPreview(activePreview);
-		}).catch(() => {});
+		}
+	}
+
+	function canScoreAutomatically() {
+		return automaticEnabled && !automaticSuspended && !automaticInFlight && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
+			&& !!activeFeed && activeRoute === location.pathname + location.search;
+	}
+
+	function scheduleAutomatic() {
+		if (!canScoreAutomatically() || automaticTimer !== undefined) return;
+		const wait = Math.max(AUTOMATIC_BATCH_DELAY_MS, automaticRetryAt - Date.now());
+		if (wait > 2_147_483_647) return;
+		automaticTimer = window.setTimeout(runAutomaticBatch, wait);
+	}
+
+	function runAutomaticBatch() {
+		automaticTimer = undefined;
+		if (!canScoreAutomatically() || !activeFeed || activeFeed !== findFeed(location.pathname)) return;
+		const titles = collectAutomaticTitles(activeFeed, automaticAttempted, revealed);
+		if (!titles.length) return;
+		for (const title of titles) automaticAttempted.add(title);
+		automaticBatches++;
+		automaticInFlight = true;
+		const revision = automaticRevision;
+		void chrome.runtime.sendMessage({ type: PILOT_AUTO_SCORE, titles }).then((result: unknown) => {
+			if (revision !== automaticRevision || activeRoute !== location.pathname + location.search
+				|| activeFeed !== findFeed(location.pathname)) return;
+			if (!result || typeof result !== "object" || !("rows" in result)) {
+				automaticSuspended = true;
+				return;
+			}
+			const rows = readPilotPreviewRows(result.rows);
+			const expected = new Set(titles);
+			if (!rows || rows.some(({ title }) => !expected.has(title))) return;
+			if ("retryAt" in result && typeof result.retryAt === "number" && Number.isSafeInteger(result.retryAt)) {
+				automaticRetryAt = result.retryAt;
+				for (const { title, score } of rows) {
+					if (!score) automaticAttempted.delete(title);
+				}
+			}
+			const scored = rows.filter(({ score }) => score !== undefined);
+			if (!scored.length) return;
+			automaticPreview ??= { snapshot: { id: crypto.randomUUID(), cards: [] }, rows: [],
+				options: { strength: "normal", effect: "blur", hover: "blur" }, simulated: false, automatic: true };
+			automaticPreview.rows = [...automaticPreview.rows, ...scored];
+			activePreview = automaticPreview;
+			renderPreview(automaticPreview);
+		}).catch(() => {
+			if (revision === automaticRevision) automaticSuspended = true;
+		}).finally(() => {
+			automaticInFlight = false;
+			scheduleAutomatic();
+		});
 	}
 
 	function setAutomatic(enabled: boolean) {
 		if (enabled === automaticEnabled) return;
-		automaticRevision++;
+		cancelAutomaticBatch();
 		automaticEnabled = enabled;
-		automaticAttempted = false;
 		if (!enabled && activePreview?.automatic) {
 			activePreview = undefined;
 			clearPreviews();
 		}
+		if (enabled && !activePreview) {
+			automaticSuspended = false;
+		}
 		synchronize(findFeed(location.pathname), location.pathname + location.search);
+		restoreAutomaticPreview();
 	}
 
 	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
@@ -255,15 +349,15 @@ export function initializePilotPagePreview() {
 			}
 			case PILOT_PREVIEW_STATE:
 				if (activePreview) {
-					const { snapshot: source, options, rows, simulated } = activePreview;
-					sendResponse({ id: source.id, rows, options, simulated, count: displayed.size } satisfies PilotPreviewState);
+					const { snapshot: source, options, rows, simulated, automatic } = activePreview;
+					sendResponse({ id: source.id, rows, options, simulated, automatic, count: displayed.size } satisfies PilotPreviewState);
 				} else {
 					sendResponse(null);
 				}
 				return;
 			case PILOT_PREVIEW_CLEAR:
-				automaticRevision++;
-				automaticAttempted = true;
+				cancelAutomaticBatch();
+				automaticSuspended = true;
 				activePreview = undefined;
 				clearPreviews();
 				sendResponse(0);
@@ -278,8 +372,8 @@ export function initializePilotPagePreview() {
 				const capturedTitles = new Set(source.cards.map(({ video }) => video.title));
 				if (!options || !rows?.length || rows.some(({ title }) => !capturedTitles.has(title))) return;
 				const simulated = "simulated" in message && message.simulated === true;
-				automaticRevision++;
-				automaticAttempted = true;
+				cancelAutomaticBatch();
+				automaticSuspended = true;
 				lastAppliedSnapshot = source;
 				activePreview = { snapshot: source, rows, options, simulated };
 				sendResponse(renderPreview(activePreview));
@@ -295,6 +389,7 @@ export function initializePilotPagePreview() {
 			}
 		}
 	});
+	window.addEventListener("scroll", scheduleAutomatic, { passive: true, capture: true });
 	void chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE }).then((enabled: unknown) => {
 		if (!receivedAutomaticSetting && enabled === true) setAutomatic(true);
 	}).catch(() => {});

@@ -226,6 +226,10 @@ function automaticTestResponse(items) {
 			contextProbability: index === 0 ? 0.20 : 0.85 })) });
 }
 
+function placeCard(page, card, top = 60) {
+	card.getBoundingClientRect = () => new page.DOMRect(32, top, 240, 135);
+}
+
 test("automatic scoring opts in per tab, handles navigation, and uses the reveal controls", async (t) => {
 	const requests = [];
 	const { page, popup, openPopup, session, backgroundPort } = setup(t, async (_url, init) => {
@@ -234,6 +238,9 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 		requests.push(items);
 		return automaticTestResponse(items);
 	}, 18);
+	page.document.querySelectorAll("ytd-rich-item-renderer").forEach((card, index) => {
+		placeCard(page, card, index < 16 ? 60 : page.innerHeight + 500);
+	});
 	const toggle = popup.querySelector("#pilot-auto-toggle");
 	await waitFor(() => !toggle.disabled);
 	assert.equal(requests.length, 0);
@@ -263,6 +270,7 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	page.document.body.innerHTML = `<ytd-watch-flexy><div id="related"><yt-lockup-view-model>
 		<h3><a href="/watch?v=22222222222">Fresh watch title</a></h3>
 	</yt-lockup-view-model></div></ytd-watch-flexy>`;
+	placeCard(page, page.document.querySelector("yt-lockup-view-model"));
 	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
 	await waitFor(() => blurred().length === 1);
 	assert.deepEqual(requests.map(items => items[0].title), ["Pilot title 0", "Fresh watch title"]);
@@ -282,6 +290,7 @@ test("disabling automatic filtering discards pending scores", async (t) => {
 		({ items } = JSON.parse(init.body));
 		return new Promise((resolve) => { pending = resolve; });
 	}, 2);
+	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
 	const toggle = popup.querySelector("#pilot-auto-toggle");
 	await waitFor(() => !toggle.disabled);
 	popup.querySelector("#pilot-token").value = "automatic-test-token";
@@ -295,6 +304,100 @@ test("disabling automatic filtering discards pending scores", async (t) => {
 	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 1);
 	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
 	assert.equal(Object.keys(await session.get()).some(key => key.startsWith("pilotReviewScored:")), false);
+});
+
+test("automatic scrolling scores near cards one batch at a time, preserves reveals, and caps work on the page", async (t) => {
+	const requests = [];
+	let pending = 0;
+	const { page, popup, openPopup } = setup(t, async (_url, init) => {
+		assert.equal(++pending, 1);
+		const { items } = JSON.parse(init.body);
+		requests.push(items);
+		await delay(20);
+		pending--;
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC,
+			results: items.map(({ id }) => ({ id, status: "ok", negativeProbability: 0.96, contextProbability: 0.20 })) });
+	}, 16);
+	const grid = page.document.querySelector("ytd-rich-grid-renderer");
+	const initial = Array.from(grid.children);
+	initial.forEach(card => placeCard(page, card));
+	const prependDuplicate = (card) => {
+		const duplicate = card.cloneNode(true);
+		placeCard(page, duplicate);
+		grid.prepend(duplicate);
+		return duplicate;
+	};
+	const appendCards = (start, top = 60) => Array.from({ length: 16 }, (_, index) => {
+		const next = start + index;
+		const card = page.document.createElement("ytd-rich-item-renderer");
+		card.innerHTML = `<h3><a href="/watch?v=${String(next).padStart(11, "0")}">Later title ${next}</a></h3>`;
+		placeCard(page, card, top);
+		grid.append(card);
+		return card;
+	});
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	popup.querySelector("#pilot-token").value = "automatic-scroll-token";
+	toggle.click();
+	const blurred = () => grid.querySelectorAll(".yt-pilot-preview-blur");
+	await waitFor(() => blurred().length === 16);
+	initial[0].querySelector("button").click();
+	const duplicate = prependDuplicate(initial[0]);
+	initial[1].querySelector("a").href = initial[2].querySelector("a").href;
+	initial[1].querySelector("a").textContent = "Pilot title 2";
+	await waitFor(() => initial[1].querySelector("button")?.getAttribute("aria-label") === "Show video titled Pilot title 2");
+	const offscreen = appendCards(16, page.innerHeight + 1200);
+	await delay(250);
+	assert.equal(requests.length, 1);
+	assert.equal(duplicate.classList.contains("yt-pilot-preview-blur"), false);
+
+	offscreen.forEach(card => placeCard(page, card));
+	page.dispatchEvent(new page.Event("scroll"));
+	await waitFor(() => blurred().length === 31);
+	assert.equal(requests[1][0].title, "Later title 16");
+	appendCards(32);
+	appendCards(48);
+	await waitFor(() => blurred().length === 63);
+	assert.equal(initial[0].classList.contains("yt-pilot-preview-blur"), false);
+	assert.equal(duplicate.classList.contains("yt-pilot-preview-blur"), false);
+	appendCards(64);
+	page.dispatchEvent(new page.Event("scroll"));
+	await delay(250);
+	assert.deepEqual(requests.map(batch => batch.length), [16, 16, 16, 16]);
+	assert.equal(new Set(requests.flatMap(batch => batch.map(({ title }) => title))).size, 64);
+
+	const reopened = openPopup();
+	await waitFor(() => reopened.querySelectorAll("#pilot-results li").length === 64);
+	const reopenedToggle = reopened.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !reopenedToggle.disabled);
+	reopenedToggle.click();
+	await waitFor(() => !reopenedToggle.disabled && blurred().length === 0);
+	reopenedToggle.click();
+	await waitFor(() => !reopenedToggle.disabled && blurred().length === 63);
+	await delay(200);
+	assert.equal(requests.length, 4);
+});
+
+test("automatic scoring waits for the Worker cooldown before retrying visible titles", async (t) => {
+	const requests = [];
+	const { page, popup } = setup(t, async (_url, init) => {
+		const { items } = JSON.parse(init.body);
+		requests.push(items);
+		if (requests.length === 1) return new Response(null, { status: 429, headers: { "Retry-After": "1" } });
+		return automaticTestResponse(items);
+	}, 2);
+	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	popup.querySelector("#pilot-token").value = "automatic-cooldown-token";
+	toggle.click();
+	await waitFor(() => requests.length === 1);
+	page.dispatchEvent(new page.Event("scroll"));
+	await delay(250);
+	assert.equal(requests.length, 1);
+	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
+	await waitFor(() => !!page.document.querySelector(".yt-pilot-preview-blur"));
+	assert.deepEqual(requests, [requests[0], requests[0]]);
 });
 
 test("the pilot simulates tiered results and applies blur without using credentials or scoring storage", async (t) => {

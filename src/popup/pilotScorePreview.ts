@@ -1,5 +1,5 @@
 import { matchesNegativity, NEGATIVITY_CONTEXT_LIMIT, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength } from "../shared/negativity";
-import { PILOT_BATCH_SIZE, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
+import { PILOT_AUTOMATIC_TITLE_LIMIT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotHoverMode, readPilotPreviewOptions,
 	readPilotPreviewRows, readPilotTitles, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState, type PilotRow } from "../shared/pilot";
 
@@ -25,7 +25,7 @@ async function sendPageAction(message: unknown, expectedTab?: number) {
 		const tabId = await activeTabId();
 		if (tabId === undefined || (expectedTab !== undefined && tabId !== expectedTab)) return;
 		const count: unknown = await chrome.tabs.sendMessage(tabId, message);
-		if (typeof count === "number" && Number.isInteger(count) && count >= 0 && count <= PILOT_BATCH_SIZE) return count;
+		if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) return count;
 	} catch {
 		return;
 	}
@@ -175,7 +175,7 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 				if (tabId === undefined) return;
 				const state: PilotPreviewState | null = await chrome.tabs.sendMessage(tabId, PILOT_PREVIEW_STATE);
 				if (!state || typeof state.id !== "string") return;
-				const savedRows = readPilotPreviewRows(state.rows);
+				const savedRows = readPilotPreviewRows(state.rows, state.automatic === true ? PILOT_AUTOMATIC_TITLE_LIMIT : undefined);
 				const options = readPilotPreviewOptions(state.options);
 				if (!savedRows?.length || !options) return;
 				rows = savedRows;

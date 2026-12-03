@@ -4,6 +4,8 @@ import { readNegativityStrength, type NegativityStrength } from "./negativity.ts
 export const LOCAL_PILOT_ORIGIN = "http://127.0.0.1:8787";
 export const PILOT_SCORE_PATH = "/v1/score";
 export const PILOT_BATCH_SIZE = 16;
+export const PILOT_AUTOMATIC_BATCH_LIMIT = 4;
+export const PILOT_AUTOMATIC_TITLE_LIMIT = PILOT_BATCH_SIZE * PILOT_AUTOMATIC_BATCH_LIMIT;
 export const PILOT_TOKEN_KEY = "youfilterPilotToken";
 export const PILOT_COLLECT = "youfilterPilotCollect";
 export const PILOT_SCORE = "youfilterPilotScore";
@@ -40,6 +42,7 @@ export type PilotPreviewState = {
 	id: string;
 	rows: readonly PilotRow[];
 	simulated: boolean;
+	automatic?: boolean;
 	options: PilotPreviewOptions;
 	count: number;
 };
@@ -77,8 +80,8 @@ function isProbability(value: unknown): value is number {
 	return typeof value === "number" && value >= 0 && value <= 1;
 }
 
-export function readPilotPreviewRows(value: unknown): PilotRow[] | undefined {
-	if (!Array.isArray(value) || value.length > PILOT_BATCH_SIZE) return;
+export function readPilotPreviewRows(value: unknown, limit = PILOT_BATCH_SIZE): PilotRow[] | undefined {
+	if (!Array.isArray(value) || value.length > limit) return;
 	const rows: PilotRow[] = [];
 	for (const row of value as unknown[]) {
 		if (!row || typeof row !== "object" || !("title" in row) || typeof row.title !== "string"
