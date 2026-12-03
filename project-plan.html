@@ -128,6 +128,7 @@
         <li><a href="#jev">Jev and batching</a></li>
         <li><a href="#hosting">Hosting and cost</a></li>
         <li><a href="#milestones">Milestones</a></li>
+        <li><a href="#store-review">Chrome Web Store review</a></li>
       </ul>
     </nav>
     <main id="plan" tabindex="-1">
@@ -370,8 +371,36 @@
           <li><h3>Recover the extension with a local mock</h3><p>Build and load unpacked in a test profile. Capture DOM fixtures, then fix discovery, navigation, and filter state. Use mocked delayed and partial responses.</p><p class="gate">Done when home and watch work on first load, scroll, category switches, and back navigation. Popup settings apply immediately and an offline backend leaves regular cards usable.</p></li>
           <li><h3>Evaluate Jev and settle the batch size</h3><p>Get an account key for the local trial, write and label the rubric, and run single-title and small-batch comparisons on the same fixtures. Choose the model, threshold, and batch size from the results.</p><p class="gate">Done when the held-out comparison meets the quality gates, or the service uses the paced single-title fallback with a documented call budget.</p></li>
           <li><h3>Wire the typed API and launch a private pilot</h3><p>Add the Worker, versioned API, browser cache, timeout policy, and request metrics. Verify contract handling for missing results, duplicate titles, <code>429</code>s, and service-worker restarts. Test an unpacked build against the hosted endpoint.</p><p class="gate">Done when real titles flow end to end, both cache hits and request counts match expectations, and a provider outage leaves the feed usable.</p></li>
-          <li><h3>Prepare the Chrome Web Store update</h3><p>The regular-user build now offers local Shorts filtering and explains that negative video filtering is unavailable. A build test loads v0.2 preferences, verifies that the Shorts preference still works, and confirms that changing it preserves saved negativity preferences. The regular-user build omits the developer controls and the API host permission.</p><p>For local review, <code>npm run package:extension -- --version 0.3</code> produces a ZIP of the regular-user build with the manifest at its root. Before submission, verify the version against the dashboard and align the store listing and privacy disclosures with the package. <a href="https://developer.chrome.com/docs/webstore/prepare">Chrome Web Store packaging guide</a></p><p>The <a href="README.md#data-handling-for-release-review">data-handling notes</a> record what stays in Chrome and what the pilot sends to Cloudflare and TypeSafe. The Worker rejects provider redirects. The pause runbook covers how to disable scoring if service degrades. Before enabling automatic negativity filtering, verify fresh holdout results, confirm provider retention and log settings, and prepare the user-facing disclosure and opt-in. Installed v0.2 builds keep using the old URL until updated.</p><p class="gate">Done when the owner can reproduce the build, run the smoke test, and redeploy or disable classification from a short runbook.</p></li>
+          <li><h3>Prepare the Chrome Web Store update</h3><p>Chrome loaded the local 0.3 review ZIP and applied the Shorts toggle immediately on a watch-page fixture. It restored v0.2 preferences and preserved older filter settings. The <a href="#store-review">store review notes</a> describe the package, the proposed listing, and the privacy update.</p><p class="gate">Ready for submission after confirming the version in the owner’s dashboard and verifying that the live policy, listing, and screenshots describe the packaged release.</p></li>
+          <li><h3>Qualify automatic negativity filtering</h3><p>Verify fresh holdout results, confirm provider retention and log settings, and prepare the user-facing disclosure and opt-in. The <a href="README.md#data-handling-for-release-review">data-handling notes</a> and pause runbook document the current private pilot.</p></li>
         </ol>
+      </section>
+
+      <section id="store-review" aria-labelledby="store-review-title">
+        <h2 id="store-review-title">Chrome Web Store review</h2>
+        <div class="stack">
+          <div>
+            <h3>Listing and reviewer copy</h3>
+            <p><strong>Listing description.</strong> Hide Shorts in YouTube Home and in the recommendations next to the video you’re watching. Open YouFilter.ai from the Chrome toolbar to turn Hide Shorts on or off. The page updates immediately and Chrome remembers your choice. Filtering takes place in your browser. Negative video filtering is currently unavailable.</p>
+            <p><strong>How to verify.</strong> Open YouTube Home or a watch page that shows recommended Shorts. In the YouFilter.ai popup, turn off Hide Shorts to reveal the Shorts, then turn it back on to hide them. Reopen the popup to check the saved choice.</p>
+          </div>
+          <div>
+            <h3>Privacy practices copy</h3>
+            <ul>
+              <li><strong>Single purpose.</strong> Hide Shorts in YouTube Home and watch-page recommendations.</li>
+              <li><strong>Storage permission.</strong> Save and recall the Hide Shorts preference in Chrome’s local extension storage. The extension can also carry forward saved preferences from previous versions.</li>
+              <li><strong>YouTube access.</strong> The content script runs on <code>https://www.youtube.com/*</code> so it can respond when YouTube navigates between pages. It identifies supported pages from the address and inspects recommendation elements and links on Home and watch pages to detect Shorts.</li>
+              <li><strong>Remote code and data use.</strong> The package runs bundled code. It handles the YouTube page address and recommendation markup locally and stores filter preferences in Chrome. Use these facts to answer the dashboard’s data usage questions and explain the local handling in the linked policy.</li>
+            </ul>
+            <p class="refs"><a href="https://developer.chrome.com/docs/webstore/cws-dashboard-privacy">Privacy practices fields</a> <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Local data handling guidance</a></p>
+          </div>
+          <div>
+            <h3>Release checks</h3>
+            <p>As of December 3, 2026, the public policy linked from the manifest homepage still describes server requests and a one-year response cache. Host and link the <a href="privacy-policy.html">policy draft for the Shorts-only build</a> before submission. Say which versions each policy covers so users of older installations can still find the terms for their version. The draft uses the contact already listed on the project site.</p>
+            <p>Confirm the existing Chrome Web Store item and its version in the owner’s dashboard. Use <code>npm run package:extension -- --version 0.3</code> for candidate review, and set the submission version based on the dashboard. Review the 128 × 128 icon and use a current screenshot of Hide Shorts in action. <a href="https://developer.chrome.com/docs/webstore/prepare">Packaging requirements</a> · <a href="https://developer.chrome.com/docs/webstore/cws-dashboard-listing">Listing assets</a></p>
+            <p class="refs"><a href="https://youfilter.vercel.app/privacy-policy">Current public policy</a> <a href="https://chrome.google.com/webstore/devconsole">Chrome Web Store Developer Dashboard</a></p>
+          </div>
+        </div>
       </section>
     </main>
   </div>
