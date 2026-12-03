@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { JSDOM } from "jsdom";
+import { compareReviews } from "../eval/compareReviews.ts";
 import { prepareReviews } from "../eval/holdout.ts";
 import { makeHoldoutExamples } from "../eval/jev.ts";
 import { renderReviewPacket } from "../eval/reviewPacket.ts";
@@ -70,4 +71,43 @@ test("the offline review exports only the reviewer's chosen labels and treats ti
 	assert.deepEqual(readHoldout(JSON.parse(await payload.text())), [
 		{ title: "Neutral title", label: "keep" }, { title: hostileMarkup, label: "flag" },
 	]);
+});
+
+test("review comparison scopes agreement to the packet and counts skipped or unassigned titles separately", async (t) => {
+	const folder = await mkdtemp(join(tmpdir(), "youfilter-compare-reviews-"));
+	t.after(() => rm(folder, { recursive: true, force: true }));
+	const originalPath = join(folder, "original.json");
+	const secondPath = join(folder, "second.json");
+	const packetPath = join(folder, "packet.html");
+	const original = [
+		{ title: "An ordinary guide", label: "keep" }, { title: "A hostile reaction", label: "flag" },
+		{ title: "A vague warning", label: "keep" }, { title: "A direct insult", label: "flag" },
+		{ title: "Unanswered title", label: "keep" }, { title: "Outside the packet", label: "keep" },
+	];
+	const second = [
+		{ title: "AN   ORDINARY GUIDE ", label: "keep" }, { title: "A HOSTILE REACTION", label: "keep" },
+		{ title: "A vague warning", label: "flag" }, { title: "A direct insult", label: "flag" },
+		{ title: "Outside the packet", label: "keep" }, { title: "Another review's title", label: "keep" },
+	];
+	const titles = original.slice(0, 5).toReversed().map(({ title }) => title);
+	await Promise.all([
+		writeFile(originalPath, JSON.stringify({ schema: HOLDOUT_SCHEMA, items: original })),
+		writeFile(secondPath, JSON.stringify({ schema: HOLDOUT_SCHEMA, items: second })),
+		writeFile(packetPath, renderReviewPacket(titles)),
+	]);
+	const args = ["eval/compareReviews.ts", "--packet", packetPath, originalPath, secondPath];
+	const { stdout } = await promisify(execFile)(process.execPath, args);
+	const report = JSON.parse(stdout);
+	assert.deepEqual(report.sources, { reference: "original.json", review: "second.json", packet: "packet.html" });
+	assert.deepEqual(report.counts, { assigned: 5, compared: 4, unreviewed: 1, outsideAssignment: 2, agreed: 2, disagreed: 2 });
+	assert.equal(report.agreementRate, 0.5);
+	assert.deepEqual(report.transitions, { keep: { keep: 1, flag: 1 }, flag: { keep: 1, flag: 1 } });
+	assert.deepEqual(report.disagreements, [
+		{ title: "A vague warning", reference: "keep", review: "flag" },
+		{ title: "A hostile reaction", reference: "flag", review: "keep" },
+	]);
+	assert.equal(compareReviews(original, second).counts.compared, 5);
+	assert.equal(compareReviews(original, []).agreementRate, null);
+	await writeFile(packetPath, renderReviewPacket(["Wrong packet title"]));
+	await assert.rejects(promisify(execFile)(process.execPath, args), /absent from the reference labels/);
 });

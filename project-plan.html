@@ -261,6 +261,7 @@
             <h3>Second blind review</h3>
             <p>The offline review packet generator combines cases that disagreed with the original label in one or more benchmark reports and mixes in agreement controls. It verifies the sample fingerprint before selecting cases. A second reviewer sees titles and the rubric, then downloads labels in the existing holdout format. The packet contains development cases for checking agreement. Save a separate set of titles for release validation.</p>
             <p>The first packet has 14 titles from the signed-out recommendations and public search sample. Chrome opened it locally and downloaded the chosen labels without a network request.</p>
+            <p>The local comparison matches labels by normalized title and shows Keep and Flag changes. It can use the HTML packet to separate skipped assignments from labels submitted for other titles. Agreement is measured only on overlapping labels. The first packet is ready for an independent reviewer.</p>
           </div>
         </div>
       </section>
@@ -360,6 +361,7 @@
           </table>
         </div>
         <p class="notice">Keep <code>TYPESAFE_API_KEY</code> in a server secret. Use revocable credentials for the private pilot, enforce batch limits and an upstream usage cap, and log aggregate counts and latency without raw titles. Cloudflare’s per-location rate limiter can absorb bursts. A hard global cap needs provider enforcement or shared state. Before store release, document the title data sent to the backend and TypeSafe, verify handling and retention, and scope the manifest host permission to the new API host. <a href="https://developers.cloudflare.com/workers/configuration/secrets/">Worker secrets</a> · <a href="https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/">Rate limiting</a> · <a href="https://docs.typesafe.ai/legal">TypeSafe policies</a> · <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Chrome Web Store privacy guidance</a></p>
+        <p>On December 3, the hosted pilot passed the synthetic scoring smoke test. The November 30 deployment was still active, and Cloudflare reported no explicit observability settings or log export configuration. The local deployment profile disables invocation logs and traces and preserves error and custom logging. Verify the deployed setting after the next rollout. The TypeSafe organization's retention setting is still unconfirmed. <a href="https://developers.cloudflare.com/workers/observability/logs/workers-logs/">Cloudflare Workers Logs</a> · <a href="https://help.typesafe.ai/articles/9520184411">TypeSafe retention settings</a></p>
       </section>
 
       <section id="milestones" aria-labelledby="milestones-title">

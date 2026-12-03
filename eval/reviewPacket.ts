@@ -3,12 +3,14 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { HOLDOUT_SCHEMA } from "../src/shared/holdout.ts";
+import { HOLDOUT_SCHEMA, titleIdentity } from "../src/shared/holdout.ts";
 import { prepareReviews } from "./holdout.ts";
 import { makeHoldoutExamples } from "./jev.ts";
 
 const DISAGREEMENT_LIMIT = 16;
 const CONTROL_LIMIT_PER_LABEL = 4;
+const TITLE_DATA_START = '<script type="application/json" id="titles">';
+const TITLE_DATA_END = "</script>";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -103,6 +105,25 @@ download.addEventListener('click', () => {
 updateProgress();
 `;
 
+export function readReviewPacketTitles(html: string): string[] {
+	const openingTag = html.indexOf(TITLE_DATA_START);
+	const start = openingTag + TITLE_DATA_START.length;
+	const end = html.indexOf(TITLE_DATA_END, start);
+	if (openingTag === -1 || end === -1) throw new Error("Expected a YouFilter review packet HTML file.");
+	let data: unknown;
+	try {
+		data = JSON.parse(html.slice(start, end));
+	} catch {
+		throw new Error("The review packet's title data is invalid JSON.");
+	}
+	if (!Array.isArray(data) || !data.length
+		|| !data.every((title) => typeof title === "string" && title.trim() && title.length <= 500)
+		|| new Set(data.map(titleIdentity)).size !== data.length) {
+		throw new Error("The review packet has invalid or repeated titles.");
+	}
+	return data;
+}
+
 export function renderReviewPacket(titles: readonly string[]) {
 	const scriptHash = createHash("sha256").update(reviewScript).digest("base64");
 	const titleData = JSON.stringify(titles).replaceAll("<", "\\u003c");
@@ -132,7 +153,7 @@ export function renderReviewPacket(titles: readonly string[]) {
     <p id="progress" role="status"></p>
     <button type="button" id="download" disabled>Download labels JSON</button>
   </main>
-  <script type="application/json" id="titles">${titleData}</script>
+  ${TITLE_DATA_START}${titleData}${TITLE_DATA_END}
   <script>${reviewScript}</script>
 </body>
 </html>

@@ -81,17 +81,19 @@ async function readExclusionFile(path: string) {
 	}
 }
 
+export async function readReviewFile(path: string) {
+	const name = basename(path);
+	try {
+		const items = readHoldout(JSON.parse(await readFile(path, "utf8")));
+		return { name, items };
+	} catch (error) {
+		throw new Error(`Could not read ${name}. ${error instanceof Error ? error.message : "Invalid export."}`);
+	}
+}
+
 export async function prepareReviews(reviewPaths: readonly string[], exclusionPaths: readonly string[] = []) {
 	const [reviews, exclusionFiles] = await Promise.all([
-		Promise.all(reviewPaths.map(async (path) => {
-			const name = basename(path);
-			try {
-				const items = readHoldout(JSON.parse(await readFile(path, "utf8")));
-				return { name, items };
-			} catch (error) {
-				throw new Error(`Could not read ${name}. ${error instanceof Error ? error.message : "Invalid export."}`);
-			}
-		})),
+		Promise.all(reviewPaths.map(readReviewFile)),
 		Promise.all(exclusionPaths.map(readExclusionFile)),
 	]);
 	const prepared = mergeReviews(reviews, new Set(exclusionFiles.flatMap(({ identities }) => identities)));
