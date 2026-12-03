@@ -11,6 +11,7 @@
     "build:mock": "vite build --mode mock",
     "build:pilot": "vite build --mode pilot",
     "build:pilot:hosted": "vite build --mode pilot-hosted",
+    "package:extension": "node scripts/packageExtension.mjs",
     "eval:jev": "node --env-file-if-exists=.env.local --experimental-strip-types eval/jev.ts",
     "eval:holdout": "node --env-file-if-exists=.env.local --experimental-strip-types eval/holdout.ts",
     "eval:review-packet": "node eval/reviewPacket.ts",

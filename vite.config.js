@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
 		__YOUFILTER_PILOT_ORIGIN__: JSON.stringify(origin),
 	};
 	return {
-		build: { outDir: mock || pilot ? `dist-${mode}` : "dist" },
+		build: { outDir: mock || pilot ? `dist-${mode}` : (process.env.YOUFILTER_BUILD_DIR ?? "dist") },
 		plugins: [webExtension({
 			scriptViteConfig: { define },
 			htmlViteConfig: {
@@ -41,7 +41,7 @@ export default defineConfig(({ mode }) => {
 						host_permissions: [`${protocol}//${hostname}/*`],
 					};
 				}
-				return manifest;
+				return { ...manifest, description: "Hide Shorts on YouTube home and watch recommendations." };
 			},
 		})],
 	};
