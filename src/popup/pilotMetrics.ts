@@ -17,6 +17,7 @@ function renderPilotMetrics(list: Element, totals: PilotMetrics) {
 		: "—";
 	const rows = [
 		["Scoring clicks", totals.scoringClicks],
+		["Automatic batches", totals.automaticBatches],
 		["Titles checked", totals.titlesChecked],
 		["Cache hits", totals.cacheHits],
 		["Worker requests attempted", totals.workerRequests],
@@ -24,7 +25,7 @@ function renderPilotMetrics(list: Element, totals: PilotMetrics) {
 		["Unavailable scores", totals.unavailableScores],
 		["Other Worker request failures", totals.workerFailures],
 		["Cooldown responses", totals.cooldownResponses],
-		["Clicks paused by cooldown", totals.cooldownSkips],
+		["Batches paused by cooldown", totals.cooldownSkips],
 		["Average Worker request time", averageMs],
 		["Reported Jev input tokens", usage],
 	] as const;
@@ -47,7 +48,7 @@ export function initializePilotMetrics(section: HTMLElement, mode: "local" | "ho
 		status.textContent = "";
 		try {
 			const totals = await readSessionMetrics();
-			if (!totals.scoringClicks) {
+			if (!totals.scoringClicks && !totals.automaticBatches) {
 				download.disabled = true;
 				return;
 			}
@@ -64,11 +65,11 @@ export function initializePilotMetrics(section: HTMLElement, mode: "local" | "ho
 		}
 	});
 
-	return async () => {
+	const refresh = async () => {
 		try {
 			const totals = await readSessionMetrics();
 			renderPilotMetrics(list, totals);
-			download.disabled = !totals.scoringClicks;
+			download.disabled = !totals.scoringClicks && !totals.automaticBatches;
 			status.textContent = "";
 		} catch {
 			list.replaceChildren();
@@ -76,4 +77,8 @@ export function initializePilotMetrics(section: HTMLElement, mode: "local" | "ho
 			status.textContent = "Could not load session metrics.";
 		}
 	};
+	chrome.storage.onChanged.addListener((changes, area) => {
+		if (area === "session" && PILOT_METRICS_KEY in changes) void refresh();
+	});
+	return refresh;
 }

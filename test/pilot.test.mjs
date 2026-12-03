@@ -12,7 +12,8 @@ import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
-import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_COLLECT, PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
+import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_COLLECT, PILOT_HOVER_MODE_KEY,
+	PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
 import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
 import { createWorker } from "../worker/index.ts";
 
@@ -104,9 +105,20 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 	function restartBackground() {
 		backgroundPort = createMessagePort();
 		runInNewContext(backgroundScript, {
-			chrome: { runtime: { id: extensionId, getURL, onMessage: backgroundPort.onMessage }, storage: { session } },
+			chrome: {
+				runtime: { id: extensionId, getURL, onMessage: backgroundPort.onMessage },
+				storage: { session },
+				tabs: {
+					onRemoved: { addListener: () => {} },
+					sendMessage: (id, message) => {
+						assert.equal(id, 1);
+						return contentPort.send(message, { id: extensionId });
+					},
+				},
+			},
 			fetch: workerFetch,
 			AbortSignal,
+			URL,
 			performance,
 			TextEncoder,
 			crypto: webcrypto,
@@ -115,7 +127,10 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 	}
 	restartBackground();
 	page.window.chrome = {
-		runtime: { id: extensionId, getURL, onMessage: contentPort.onMessage, sendMessage: (message) => backgroundPort.send(message, { id: extensionId, url }) },
+		runtime: {
+			id: extensionId, getURL, onMessage: contentPort.onMessage,
+			sendMessage: (message) => backgroundPort.send(message, { id: extensionId, url: page.window.location.href, tab: { id: 1 }, frameId: 0 }),
+		},
 		storage,
 	};
 	function openPopup() {
@@ -203,6 +218,83 @@ test("the pilot skips unsupported YouTube pages without making a request", async
 	const { popup } = setup(t, () => assert.fail("Unsupported pages must never send titles"), 2, "/results?search_query=example");
 	await score(popup, "test-pilot-token");
 	assert.match(popup.querySelector("#pilot-status").textContent, /No recommendations found/);
+});
+
+function automaticTestResponse(items) {
+	return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC,
+		results: items.slice(0, 2).map(({ id }, index) => ({ id, status: "ok", negativeProbability: 0.95,
+			contextProbability: index === 0 ? 0.20 : 0.85 })) });
+}
+
+test("automatic scoring opts in per tab, handles navigation, and uses the reveal controls", async (t) => {
+	const requests = [];
+	const { page, popup, openPopup, session, backgroundPort } = setup(t, async (_url, init) => {
+		assert.equal(init.headers.Authorization, "Bearer automatic-test-token");
+		const { items } = JSON.parse(init.body);
+		requests.push(items);
+		return automaticTestResponse(items);
+	}, 18);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	assert.equal(requests.length, 0);
+	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["No consent"] }, {
+		id: extensionId, url: page.location.href, tab: { id: 1 }, frameId: 0,
+	}), null);
+	popup.querySelector("#pilot-token").value = "automatic-test-token";
+	toggle.click();
+	await waitFor(() => toggle.textContent === "Disable in this tab");
+	const blurred = () => [...page.document.querySelectorAll(".yt-pilot-preview-blur")];
+	await waitFor(() => blurred().length === 1);
+	assert.equal(requests.length, 1);
+	assert.equal(requests[0].length, 16);
+	assert.match(blurred()[0].textContent, /Pilot title 0/);
+	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["Different tab"] }, {
+		id: extensionId, url: page.location.href, tab: { id: 2 }, frameId: 0,
+	}), null);
+	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["Subframe"] }, {
+		id: extensionId, url: page.location.href, tab: { id: 1 }, frameId: 1,
+	}), undefined);
+	blurred()[0].querySelector("button").click();
+	assert.equal(blurred().length, 0);
+	assert.equal(requests.length, 1);
+	assert.equal(Object.keys(await session.get()).filter(key => key.startsWith("pilotReviewScored:")).length, 2);
+
+	page.history.pushState({}, "", "/watch?v=11111111111");
+	page.document.body.innerHTML = `<ytd-watch-flexy><div id="related"><yt-lockup-view-model>
+		<h3><a href="/watch?v=22222222222">Fresh watch title</a></h3>
+	</yt-lockup-view-model></div></ytd-watch-flexy>`;
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	await waitFor(() => blurred().length === 1);
+	assert.deepEqual(requests.map(items => items[0].title), ["Pilot title 0", "Fresh watch title"]);
+	const reopened = openPopup().querySelector("#pilot-auto-toggle");
+	await waitFor(() => !reopened.disabled && reopened.textContent === "Disable in this tab");
+	reopened.click();
+	await waitFor(() => !reopened.disabled && reopened.textContent === "Enable in this tab");
+	assert.equal(blurred().length, 0);
+	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 2);
+	assert.equal((await session.get())[PILOT_METRICS_KEY].scoringClicks, 0);
+});
+
+test("disabling automatic filtering discards pending scores", async (t) => {
+	let pending;
+	let items;
+	const { page, popup, session } = setup(t, async (_url, init) => {
+		({ items } = JSON.parse(init.body));
+		return new Promise((resolve) => { pending = resolve; });
+	}, 2);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	popup.querySelector("#pilot-token").value = "automatic-test-token";
+	toggle.click();
+	await waitFor(() => !toggle.disabled && !!pending);
+	toggle.click();
+	await waitFor(() => toggle.textContent === "Enable in this tab");
+	pending(automaticTestResponse(items));
+	await waitFor(() => popup.querySelector("#pilot-auto-status").textContent.includes("disabled"));
+	for (let attempts = 0; !(await session.get())[PILOT_METRICS_KEY] && attempts < 30; attempts++) await delay(10);
+	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 1);
+	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
+	assert.equal(Object.keys(await session.get()).some(key => key.startsWith("pilotReviewScored:")), false);
 });
 
 test("the pilot simulates tiered results and applies blur without using credentials or scoring storage", async (t) => {
@@ -678,7 +770,7 @@ test("rate-limited scoring keeps cached scores and skips network calls until the
 	const { workerTimeMs, ...metrics } = (await session.get())[PILOT_METRICS_KEY];
 	assert.ok(Number.isSafeInteger(workerTimeMs) && workerTimeMs >= 0);
 	assert.deepEqual(metrics, {
-		scoringClicks: 5, titlesChecked: 10, cacheHits: 3, unavailableScores: 5,
+		scoringClicks: 5, automaticBatches: 0, titlesChecked: 10, cacheHits: 3, unavailableScores: 5,
 		workerRequests: 3, titlesSent: 4, workerFailures: 0, cooldownResponses: 1, cooldownSkips: 2,
 		inputTokens: 700, tokenReports: 2,
 	});

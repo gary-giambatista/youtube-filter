@@ -1,8 +1,10 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
-import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotHoverMode, type PilotResponse } from "../shared/pilot";
+import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SET, PILOT_AUTO_STATE, PILOT_HOVER_MODE_KEY, PILOT_SCORE,
+	PILOT_TOKEN_KEY, readPilotHoverMode, type PilotResponse } from "../shared/pilot";
 import { NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
+import { rememberScoredTitles } from "../shared/pilotReviewStorage";
 import { initializePilotMetrics } from "./pilotMetrics";
-import { initializePilotReview, rememberScoredTitles } from "./pilotReview";
+import { initializePilotReview } from "./pilotReview";
 import { capturePilotPreview, initializePilotScorePreview } from "./pilotScorePreview";
 
 declare const __YOUFILTER_PILOT__: boolean;
@@ -50,6 +52,7 @@ async function initializePilot() {
 	}
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
 	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
+	void initializeAutomaticToggle(section, tokenField);
 	await refreshMetrics?.();
 	await restore();
 	button.disabled = simulate.disabled = false;
@@ -117,6 +120,45 @@ async function initializePilot() {
 		void runScoring("live");
 	});
 	simulate.addEventListener("click", () => { void runScoring("simulated"); });
+}
+
+async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLInputElement) {
+	const button = section.querySelector<HTMLButtonElement>("#pilot-auto-toggle");
+	const status = section.querySelector("#pilot-auto-status");
+	if (!button || !status) return;
+	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+	const tabId = tab?.id;
+	if (tabId === undefined) return;
+	let enabled = await chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE, tabId }).catch(() => false) === true;
+	const renderState = () => {
+		button.textContent = enabled ? "Disable in this tab" : "Enable in this tab";
+		status.textContent = enabled ? "Automatic filtering enabled in this tab." : "";
+	};
+	renderState();
+	button.disabled = false;
+	button.addEventListener("click", async () => {
+		const token = tokenField.value.trim();
+		if (!enabled && !isPilotToken(token)) {
+			status.textContent = "Enter a valid pilot token first.";
+			tokenField.focus();
+			return;
+		}
+		button.disabled = true;
+		try {
+			const result: unknown = await chrome.runtime.sendMessage({ type: PILOT_AUTO_SET, tabId, enabled: !enabled, token });
+			if (typeof result !== "boolean") {
+				status.textContent = "Open or refresh a YouTube Home or watch page.";
+				return;
+			}
+			enabled = result;
+			renderState();
+			if (!enabled) status.textContent = "Automatic filtering disabled in this tab.";
+		} catch {
+			status.textContent = "Could not update automatic filtering. Try again.";
+		} finally {
+			button.disabled = false;
+		}
+	});
 }
 
 async function saveSettings(settings: Settings) {

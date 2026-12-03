@@ -1,26 +1,15 @@
-import { HOLDOUT_SCHEMA, readHoldoutItem, titleIdentity, type HoldoutItem } from "../shared/holdout";
+import { HOLDOUT_SCHEMA, readHoldoutItem, type HoldoutItem } from "../shared/holdout";
 import { PILOT_COLLECT, readPilotTitles } from "../shared/pilot";
+import { SCORED_PREFIX, titleDigest } from "../shared/pilotReviewStorage";
 import { downloadJson } from "./downloadJson";
 
 const DRAFT_KEY = "pilotReviewDraft";
 const LABEL_PREFIX = "pilotReviewLabel:";
-const SCORED_PREFIX = "pilotReviewScored:";
 
 export async function collectPilotTitles() {
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 	if (tab?.id === undefined) return;
 	return readPilotTitles(await chrome.tabs.sendMessage(tab.id, PILOT_COLLECT).catch(() => undefined));
-}
-
-async function titleDigest(title: string) {
-	const input = new TextEncoder().encode(titleIdentity(title));
-	const digest = await crypto.subtle.digest("SHA-256", input);
-	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export async function rememberScoredTitles(titles: string[]) {
-	const ids = await Promise.all(titles.map(titleDigest));
-	if (ids.length) await chrome.storage.session.set(Object.fromEntries(ids.map((id) => [SCORED_PREFIX + id, true])));
 }
 
 function exportableLabels(data: Record<string, unknown>) {

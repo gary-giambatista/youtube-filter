@@ -2,6 +2,7 @@ export const PILOT_METRICS_KEY = "pilotMetricsV1";
 
 export const EMPTY_PILOT_METRICS = {
 	scoringClicks: 0,
+	automaticBatches: 0,
 	titlesChecked: 0,
 	cacheHits: 0,
 	unavailableScores: 0,

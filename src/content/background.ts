@@ -2,6 +2,7 @@ import { isClassificationRequest, type Classification, type ClassificationRespon
 import { isPilotToken, PILOT_SCORE, PILOT_SCORE_PATH, readPilotRows, readPilotTitles, type PilotResponse, type PilotRow } from "../shared/pilot";
 import { EMPTY_PILOT_METRICS, PILOT_METRIC_KEYS, PILOT_METRICS_KEY, readCount, readPilotMetrics, type PilotMetrics } from "../shared/pilotMetrics";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../shared/retryAfter";
+import { initializePilotAutomaticAccess } from "./pilotAutomaticAccess";
 import { openPilotScoreCache } from "./pilotScoreCache";
 
 declare const __YOUFILTER_MOCK__: boolean;
@@ -26,6 +27,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 });
 
 if (__YOUFILTER_PILOT__) {
+	initializePilotAutomaticAccess((titles, token) => scoreAndRecordPilotTitles(titles, token, "automatic"));
 	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
 		if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
 		if (!message || typeof message !== "object" || !("type" in message) || message.type !== PILOT_SCORE
@@ -54,8 +56,9 @@ function pausePilotScoring(retryAt: number) {
 	return pilotCooldown;
 }
 
-async function scoreAndRecordPilotTitles(titles: string[], token: string): Promise<PilotResponse> {
-	const metrics = { ...EMPTY_PILOT_METRICS, scoringClicks: 1, titlesChecked: titles.length };
+async function scoreAndRecordPilotTitles(titles: string[], token: string, mode: "manual" | "automatic" = "manual"): Promise<PilotResponse> {
+	const metrics = { ...EMPTY_PILOT_METRICS, scoringClicks: Number(mode === "manual"),
+		automaticBatches: Number(mode === "automatic"), titlesChecked: titles.length };
 	const result: PilotResponse = await scorePilotTitles(titles, token, metrics)
 		.catch(() => ({ error: "unavailable" }));
 	const scored = "rows" in result ? result.rows.filter(({ score }) => score).length : 0;

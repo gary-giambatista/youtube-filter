@@ -1,14 +1,14 @@
-import { PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
+import { PILOT_AUTO_CHANGED, PILOT_AUTO_SCORE, PILOT_AUTO_STATE, PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotPreviewOptions, readPilotPreviewRows,
 	type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewState } from "../shared/pilot";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { initializePilotHoverPreview } from "./pilotHoverPreview";
 import { initializePilotThumbnailBlur } from "./pilotThumbnailBlur";
-import { extractVideo, feedVideos, findFeed, findShorts, WATCH_LINKS, type Video } from "./youtube";
+import { extractVideo, feedVideos, findFeed, findShorts, isRecommendationRoute, WATCH_LINKS, type Video } from "./youtube";
 
 type Snapshot = { id: string; cards: { element: Element; video: Video }[] };
 type PreviewCard = { video: Video; effect: PilotPreviewEffect; button?: HTMLButtonElement };
-type ActivePreview = Omit<PilotPreviewState, "id" | "count"> & { snapshot: Snapshot };
+type ActivePreview = Omit<PilotPreviewState, "id" | "count"> & { snapshot: Snapshot; automatic?: boolean };
 const blurClass = "yt-pilot-preview-blur";
 const hideClass = "yt-pilot-preview-hide";
 
@@ -39,6 +39,10 @@ export function initializePilotPagePreview() {
 	let snapshot: Snapshot | undefined;
 	let lastAppliedSnapshot: Snapshot | undefined;
 	let activePreview: ActivePreview | undefined;
+	let automaticEnabled = false;
+	let automaticAttempted = false;
+	let automaticRevision = 0;
+	let receivedAutomaticSetting = false;
 	let hoverMode: PilotHoverMode = "blur";
 	const displayed = new Map<Element, PreviewCard>();
 	const revealed = new Set<string>();
@@ -120,13 +124,18 @@ export function initializePilotPagePreview() {
 
 	function synchronize(feed: Element | undefined, route: string) {
 		if (feed !== activeFeed || route !== activeRoute) {
-			if (route !== activeRoute) revealed.clear();
+			if (route !== activeRoute) {
+				revealed.clear();
+				automaticAttempted = false;
+			}
+			automaticRevision++;
 			activeFeed = feed;
 			activeRoute = route;
 			snapshot = undefined;
 			lastAppliedSnapshot = undefined;
 			activePreview = undefined;
 			clearPreviews();
+			tryAutomatic();
 			return;
 		}
 		let removed = false;
@@ -141,6 +150,7 @@ export function initializePilotPagePreview() {
 		if (removed) hover.refresh();
 		syncThumbnailCovers();
 		updateRecovery();
+		tryAutomatic();
 	}
 
 	function applyPreview(element: Element, video: Video, effect: PilotPreviewEffect) {
@@ -187,9 +197,50 @@ export function initializePilotPagePreview() {
 		return displayed.size;
 	}
 
+	function tryAutomatic() {
+		if (!automaticEnabled || automaticAttempted || activePreview || !activeFeed) return;
+		const cards = collectCards(activeFeed);
+		if (!cards.length) return;
+		automaticAttempted = true;
+		const source = { id: crypto.randomUUID(), cards };
+		const revision = automaticRevision;
+		const titles = cards.map(({ video }) => video.title);
+		void chrome.runtime.sendMessage({ type: PILOT_AUTO_SCORE, titles }).then((result: unknown) => {
+			if (revision !== automaticRevision || !automaticEnabled || activePreview
+				|| activeRoute !== location.pathname + location.search || activeFeed !== findFeed(location.pathname)) return;
+			const rows = result && typeof result === "object" && "rows" in result ? readPilotPreviewRows(result.rows) : undefined;
+			const expected = new Set(titles);
+			if (!rows?.some(({ score }) => score) || rows.some(({ title }) => !expected.has(title))) return;
+			activePreview = { snapshot: source, rows, options: { strength: "normal", effect: "blur", hover: "blur" },
+				simulated: false, automatic: true };
+			renderPreview(activePreview);
+		}).catch(() => {});
+	}
+
+	function setAutomatic(enabled: boolean) {
+		if (enabled === automaticEnabled) return;
+		automaticRevision++;
+		automaticEnabled = enabled;
+		automaticAttempted = false;
+		if (!enabled && activePreview?.automatic) {
+			activePreview = undefined;
+			clearPreviews();
+		}
+		synchronize(findFeed(location.pathname), location.pathname + location.search);
+	}
+
 	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
-		if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
+		if (sender.id !== chrome.runtime.id) return;
 		const type = message && typeof message === "object" && "type" in message ? message.type : message;
+		if (type === PILOT_AUTO_CHANGED && !sender.tab && message && typeof message === "object"
+			&& "enabled" in message && typeof message.enabled === "boolean") {
+			receivedAutomaticSetting = true;
+			const supported = isRecommendationRoute(location.pathname);
+			setAutomatic(message.enabled && supported);
+			sendResponse(supported || !message.enabled);
+			return;
+		}
+		if (sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
 		if (type !== PILOT_COLLECT && type !== PILOT_PREVIEW_CAPTURE && type !== PILOT_PREVIEW_STATE
 			&& type !== PILOT_PREVIEW_CLEAR && type !== PILOT_PREVIEW_APPLY && type !== PILOT_PREVIEW_UPDATE) return;
 		synchronize(findFeed(location.pathname), location.pathname + location.search);
@@ -211,6 +262,8 @@ export function initializePilotPagePreview() {
 				}
 				return;
 			case PILOT_PREVIEW_CLEAR:
+				automaticRevision++;
+				automaticAttempted = true;
 				activePreview = undefined;
 				clearPreviews();
 				sendResponse(0);
@@ -225,6 +278,8 @@ export function initializePilotPagePreview() {
 				const capturedTitles = new Set(source.cards.map(({ video }) => video.title));
 				if (!options || !rows?.length || rows.some(({ title }) => !capturedTitles.has(title))) return;
 				const simulated = "simulated" in message && message.simulated === true;
+				automaticRevision++;
+				automaticAttempted = true;
 				lastAppliedSnapshot = source;
 				activePreview = { snapshot: source, rows, options, simulated };
 				sendResponse(renderPreview(activePreview));
@@ -240,5 +295,8 @@ export function initializePilotPagePreview() {
 			}
 		}
 	});
+	void chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE }).then((enabled: unknown) => {
+		if (!receivedAutomaticSetting && enabled === true) setAutomatic(true);
+	}).catch(() => {});
 	return { synchronize };
 }
