@@ -177,6 +177,12 @@ On December 3, 2026, the pause switch and redirect guard went live on the privat
 
 To take the pilot URL offline, disable its `workers.dev` route and keep `workers_dev` disabled in Wrangler for deployments while the route is offline. Rotate the pilot token by updating the dedicated secrets file and redeploying. [Manage workers.dev access](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
 
+### Hosted pilot scoring allowance
+
+The next hosted Worker version configures `PILOT_DAILY_TITLE_LIMIT` at 512 title evaluations per UTC day, shared across Cloudflare locations. A single SQLite-backed Durable Object stores the UTC day and count. Each authorized batch reserves capacity for its deduplicated titles before a Jev attempt. Failed attempts still use their reservations, and a batch that needs more capacity than remains gets HTTP `429` with a retry time at midnight UTC. Browser cache hits use no allowance. Direct benchmark calls to Jev use the TypeSafe account separately. [Cloudflare rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) · [Durable Object storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+
+Use `npm run worker:build:hosted` to verify the configuration before deploying. The first deployment that adds the counter needs `wrangler deploy` to create the Durable Object. After that deployment, choose a rollback version that includes `PilotTitleBudget`. To recover code from an older version, keep the class export and binding in the recovery deploy so the namespace and counter survive. [Durable Object class exports](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/) · [Cloudflare Worker rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+
 ## Data handling for release review
 
 The [Chrome Web Store review notes](project-plan.html#store-review) contain the draft listing, reviewer steps, and permission descriptions for the local release. The [privacy policy draft](privacy-policy.html) covers the Shorts-only package.

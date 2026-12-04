@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createWorker } from "../worker/index.ts";
+import { createWorker, PilotTitleBudget } from "../worker/index.ts";
 import { JEV_MODEL } from "../src/shared/jev.ts";
 import { retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
 const env = { TYPESAFE_API_KEY: "test-provider-key", YOUFILTER_PILOT_TOKEN: "test-pilot-token" };
 const noul = (value) => ({ type: "noul", noul: value });
+const allowBudget = { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) };
 
 function request(items, token = env.YOUFILTER_PILOT_TOKEN) {
 	return new Request("http://localhost/v1/score", {
@@ -91,6 +92,7 @@ test("hosted pilot checks its batch allowance after authentication and before Je
 		...env,
 		HOSTED_PILOT: "1",
 		YOUFILTER_PILOT_TOKEN: token,
+		PILOT_TITLE_BUDGET: allowBudget,
 		PILOT_RATE_LIMITER: {
 			async limit({ key }) {
 				assert.equal(key, "youfilter-scoring-pilot");
@@ -104,6 +106,7 @@ test("hosted pilot checks its batch allowance after authentication and before Je
 		return Response.json({ model: JEV_MODEL, answers: { t1: noul(0.9), t1_context: noul(0.2) } });
 	});
 	assert.equal((await worker.fetch(request([sample], token), { ...hosted, PILOT_RATE_LIMITER: undefined })).status, 503);
+	assert.equal((await worker.fetch(request([sample], token), { ...hosted, PILOT_TITLE_BUDGET: undefined })).status, 503);
 	assert.equal((await worker.fetch(request([sample], "short"), { ...hosted, YOUFILTER_PILOT_TOKEN: "short" })).status, 503);
 	assert.equal((await worker.fetch(request([sample], "wrong"), hosted)).status, 401);
 	assert.equal((await worker.fetch(request([sample, sample], token), hosted)).status, 400);
@@ -116,6 +119,60 @@ test("hosted pilot checks its batch allowance after authentication and before Je
 	assert.equal(requests, 1);
 });
 
+test("the hosted budget receives only the deduplicated count and controls new provider attempts", async () => {
+	const token = "long-hosted-pilot-credential-used-only-for-testing";
+	const counts = [];
+	const hosted = {
+		...env, HOSTED_PILOT: "1", YOUFILTER_PILOT_TOKEN: token,
+		PILOT_RATE_LIMITER: { async limit() { return { success: true }; } },
+		PILOT_TITLE_BUDGET: {
+			getByName(name) {
+				assert.equal(name, "global");
+				return { async fetch(reservation) {
+					counts.push(await reservation.text());
+					if (counts.length === 1) return new Response(null, { status: 204 });
+					if (counts.length === 2) return new Response(null, { status: 429, headers: { "Retry-After": "120" } });
+					throw new Error("Budget storage is unavailable");
+				} };
+			},
+		},
+	};
+	let providerCalls = 0;
+	const worker = createWorker(async () => { providerCalls++; return new Response(null, { status: 500 }); });
+	const items = [{ id: "one", title: "Example" }, { id: "two", title: "Example " }];
+	assert.equal((await worker.fetch(request(items, "wrong"), hosted)).status, 401);
+	assert.equal((await worker.fetch(request([items[0], items[0]], token), hosted)).status, 400);
+	assert.equal(providerCalls, 0);
+	assert.deepEqual(await (await worker.fetch(request(items, token), hosted)).json(), { error: "provider_unavailable" });
+	const denied = await worker.fetch(request(items, token), hosted);
+	assert.equal(denied.status, 429);
+	assert.equal(denied.headers.get("retry-after"), "120");
+	assert.deepEqual(await denied.json(), { error: "daily_title_limit" });
+	assert.deepEqual(await (await worker.fetch(request(items, token), hosted)).json(), { error: "unavailable" });
+	assert.deepEqual(counts, ["1", "1", "1"]);
+	assert.equal(providerCalls, 1);
+});
+
+test("the title budget persists counts, limits concurrent reservations, and resets at midnight UTC", async (t) => {
+	let now = Date.UTC(2026, 11, 4, 23, 59, 58, 500);
+	t.mock.method(Date, "now", () => now);
+	const kv = new Map();
+	const state = { storage: { kv: { get: kv.get.bind(kv), put: kv.set.bind(kv) }, transactionSync: (update) => update() } };
+	const budget = () => new PilotTitleBudget(state, { PILOT_DAILY_TITLE_LIMIT: "16" });
+	const reserve = (object, count) => object.fetch(new Request("https://budget.internal/reserve", { method: "POST", body: String(count) }));
+	const object = budget();
+	const responses = await Promise.all(Array.from({ length: 5 }, () => reserve(object, 4)));
+	assert.deepEqual(responses.map(({ status }) => status).sort(), [204, 204, 204, 204, 429]);
+	const limited = await reserve(budget(), 1);
+	assert.equal(limited.status, 429);
+	assert.equal(limited.headers.get("retry-after"), "2");
+	assert.equal((await reserve(object, 17)).status, 400);
+	now += 1_500;
+	assert.equal((await reserve(object, 16)).status, 204);
+	assert.equal((await reserve(object, 1)).status, 429);
+	assert.equal(kv.size, 1);
+});
+
 test("pausing hosted scoring preserves authentication and bypasses the limiter and Jev", async () => {
 	const items = [{ id: "t1", title: "Example" }];
 	const token = "long-hosted-pilot-credential-used-only-for-testing";
@@ -125,6 +182,7 @@ test("pausing hosted scoring preserves authentication and bypasses the limiter a
 		...env,
 		HOSTED_PILOT: "1",
 		YOUFILTER_PILOT_TOKEN: token,
+		PILOT_TITLE_BUDGET: allowBudget,
 		PILOT_RATE_LIMITER: { async limit() { limiterCalls++; return { success: true }; } },
 	};
 	const worker = createWorker(async () => {

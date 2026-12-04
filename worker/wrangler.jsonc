@@ -14,8 +14,12 @@
         "logs": { "enabled": true, "invocation_logs": false },
         "traces": { "enabled": false }
       },
-      "vars": { "HOSTED_PILOT": "1", "PILOT_SCORING_PAUSED": "0" },
+      "vars": { "HOSTED_PILOT": "1", "PILOT_SCORING_PAUSED": "0", "PILOT_DAILY_TITLE_LIMIT": "512" },
       "secrets": { "required": ["TYPESAFE_API_KEY", "YOUFILTER_PILOT_TOKEN"] },
+      "durable_objects": {
+        "bindings": [{ "name": "PILOT_TITLE_BUDGET", "class_name": "PilotTitleBudget" }]
+      },
+      "exports": { "PilotTitleBudget": { "type": "durable-object", "storage": "sqlite" } },
       "ratelimits": [
         {
           "name": "PILOT_RATE_LIMITER",

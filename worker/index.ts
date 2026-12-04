@@ -3,6 +3,8 @@ import { isPilotToken, PILOT_BATCH_SIZE, PILOT_SCORE_PATH } from "../src/shared/
 import { readCount } from "../src/shared/pilotMetrics.ts";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
+export { PilotTitleBudget } from "./pilotTitleBudget.ts";
+
 const MAX_BODY_BYTES = 16_384;
 const PROVIDER_URL = "https://api.typesafe.ai/v1/systemone";
 const PILOT_LIMIT_SECONDS = "60";
@@ -16,6 +18,7 @@ type Env = {
 	HOSTED_PILOT?: string;
 	PILOT_SCORING_PAUSED?: string;
 	PILOT_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+	PILOT_TITLE_BUDGET?: { getByName(name: string): { fetch(request: Request): Promise<Response> } };
 };
 
 function respond(data: object, status = 200, extraHeaders?: Record<string, string>) {
@@ -89,7 +92,7 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 			if (request.method !== "POST") return respond({ error: "method_not_allowed" }, 405, { Allow: "POST" });
 			const token = env.YOUFILTER_PILOT_TOKEN;
 			if (!isPilotToken(token)) return respond({ error: "unavailable" }, 503);
-			if (env.HOSTED_PILOT === "1" && (!env.PILOT_RATE_LIMITER || token.length < 32)) {
+			if (env.HOSTED_PILOT === "1" && (!env.PILOT_RATE_LIMITER || !env.PILOT_TITLE_BUDGET || token.length < 32)) {
 				return respond({ error: "unavailable" }, 503);
 			}
 			if (!await authorized(request.headers.get("authorization"), token)) return respond({ error: "unauthorized" }, 401);
@@ -123,6 +126,19 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 			const uniqueTitles = new Map<string, Item>();
 			for (const item of items) {
 				if (!uniqueTitles.has(item.title)) uniqueTitles.set(item.title, item);
+			}
+			if (env.PILOT_TITLE_BUDGET) {
+				try {
+					const budget = env.PILOT_TITLE_BUDGET.getByName("global");
+					const reserved = await budget.fetch(new Request("https://budget.internal/reserve", {
+						method: "POST", body: String(uniqueTitles.size),
+					}));
+					const retryAfter = reserved.status === 429 && reserved.headers.get("retry-after");
+					if (retryAfter) return respond({ error: "daily_title_limit" }, 429, { "Retry-After": retryAfter });
+					if (reserved.status !== 204) return respond({ error: "unavailable" }, 503);
+				} catch {
+					return respond({ error: "unavailable" }, 503);
+				}
 			}
 			try {
 				const upstream = await providerFetch(PROVIDER_URL, {
