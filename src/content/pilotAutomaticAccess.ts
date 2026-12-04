@@ -21,7 +21,9 @@ async function readGrant(tabId: number): Promise<Grant | undefined> {
 		&& "token" in value && isPilotToken(value.token)) return { id: value.id, token: value.token };
 }
 
-export function initializePilotAutomaticAccess(score: (titles: string[], token: string) => Promise<PilotResponse>) {
+export function initializePilotAutomaticAccess(score: (
+	titles: string[], token: string, hasConsent: () => Promise<boolean>,
+) => Promise<PilotResponse>) {
 	async function configure(tabId: number, enabled: boolean, token: unknown) {
 		const key = storageKey(tabId);
 		if (!enabled) {
@@ -45,12 +47,13 @@ export function initializePilotAutomaticAccess(score: (titles: string[], token: 
 	async function scorePage(tabId: number, titles: string[]) {
 		const grant = await readGrant(tabId);
 		if (!grant) return null;
-		const result = await score(titles, grant.token);
-		if ((await readGrant(tabId))?.id !== grant.id) return null;
+		const hasConsent = async () => (await readGrant(tabId))?.id === grant.id;
+		const result = await score(titles, grant.token, hasConsent);
+		if (!await hasConsent()) return null;
 		if ("rows" in result) {
 			await rememberScoredTitles(result.rows.flatMap(({ title, score }) => score ? [title] : []));
 		}
-		return (await readGrant(tabId))?.id === grant.id ? result : null;
+		return await hasConsent() ? result : null;
 	}
 
 	chrome.tabs.onRemoved.addListener((tabId) => {

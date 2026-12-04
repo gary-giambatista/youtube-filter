@@ -34,9 +34,11 @@ async function initializePilot() {
 	const status = section?.querySelector("#pilot-status");
 	const list = section?.querySelector("#pilot-results");
 	const destination = section?.querySelector("#pilot-destination");
-	if (!section || !form || !tokenField || !button || !simulate || !status || !list || !destination) return;
+	const automaticDestination = section?.querySelector("#pilot-auto-destination");
+	if (!section || !form || !tokenField || !button || !simulate || !status || !list || !destination || !automaticDestination) return;
 	const local = __YOUFILTER_PILOT_ORIGIN__ === LOCAL_PILOT_ORIGIN;
 	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
+	automaticDestination.textContent = local ? "the local YouFilter scoring server" : "the YouFilter scoring server on Cloudflare";
 	const workerName = local ? "local Worker" : "hosted Worker";
 	section.hidden = false;
 	const refreshMetrics = initializePilotMetrics(section, local ? "local" : "hosted");
@@ -123,17 +125,19 @@ async function initializePilot() {
 }
 
 async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLInputElement) {
-	const button = section.querySelector<HTMLButtonElement>("#pilot-auto-toggle");
-	const status = section.querySelector("#pilot-auto-status");
-	if (!button || !status) return;
+	const details = section.querySelector<HTMLDetailsElement>("#pilot-auto");
+	const button = details?.querySelector<HTMLButtonElement>("#pilot-auto-toggle");
+	const status = details?.querySelector("#pilot-auto-status");
+	if (!details || !button || !status) return;
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
 	const tabId = tab?.id;
 	if (tabId === undefined) return;
 	let enabled = await chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE, tabId }).catch(() => false) === true;
 	const renderState = () => {
-		button.textContent = enabled ? "Disable in this tab" : "Enable in this tab";
+		button.textContent = enabled ? "Disable in this tab" : "Allow title sharing and enable";
 		status.textContent = enabled ? "Automatic filtering enabled in this tab." : "";
 	};
+	if (enabled) details.open = true;
 	renderState();
 	button.disabled = false;
 	button.addEventListener("click", async () => {

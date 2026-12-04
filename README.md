@@ -65,7 +65,9 @@ For blurred cards, choose **Blur** or **Show normally** under **Hover previews o
 
 ### Test automatic negativity filtering
 
-In a pilot build, open a YouTube Home or watch page, enter the pilot token, and choose **Automatic negativity filtering → Enable in this tab**. The pilot scores cards in or just below the viewport as the page loads and as you scroll. It scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. It blurs Normal-strength matches and keeps cards with unavailable scores visible. Use **Show this video** to reveal a card or **Disable in this tab** to clear automatic blur. The page budget survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
+In a pilot build, open a YouTube Home or watch page, enter the pilot token, and expand **Automatic negativity filtering**. The disclosure explains what is sent, who receives it, and how long the opt-in lasts. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. It blurs Normal-strength matches and keeps cards with unavailable scores visible.
+
+Use **Show this video** to reveal a card or **Disable in this tab** to clear automatic blur and stop queued batches from sharing titles. Requests already sent may finish. The page budget survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
 
 Use a separate tab with automatic filtering off when collecting fresh blind labels. Titles scored by the automatic pilot are excluded from Blind review exports. The pilot tracks its automatic batches and manual scoring clicks separately in **Scoring metrics**.
 

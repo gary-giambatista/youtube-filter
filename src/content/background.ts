@@ -27,7 +27,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 });
 
 if (__YOUFILTER_PILOT__) {
-	initializePilotAutomaticAccess((titles, token) => scoreAndRecordPilotTitles(titles, token, "automatic"));
+	initializePilotAutomaticAccess(scoreAndRecordPilotTitles);
 	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
 		if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
 		if (!message || typeof message !== "object" || !("type" in message) || message.type !== PILOT_SCORE
@@ -56,10 +56,10 @@ function pausePilotScoring(retryAt: number) {
 	return pilotCooldown;
 }
 
-async function scoreAndRecordPilotTitles(titles: string[], token: string, mode: "manual" | "automatic" = "manual"): Promise<PilotResponse> {
-	const metrics = { ...EMPTY_PILOT_METRICS, scoringClicks: Number(mode === "manual"),
-		automaticBatches: Number(mode === "automatic"), titlesChecked: titles.length };
-	const result: PilotResponse = await scorePilotTitles(titles, token, metrics)
+async function scoreAndRecordPilotTitles(titles: string[], token: string, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
+	const metrics = { ...EMPTY_PILOT_METRICS, scoringClicks: Number(!hasConsent),
+		automaticBatches: Number(!!hasConsent), titlesChecked: titles.length };
+	const result: PilotResponse = await scorePilotTitles(titles, token, metrics, hasConsent)
 		.catch(() => ({ error: "unavailable" }));
 	const scored = "rows" in result ? result.rows.filter(({ score }) => score).length : 0;
 	metrics.cacheHits = "rows" in result ? result.cachedCount : 0;
@@ -74,13 +74,13 @@ async function scoreAndRecordPilotTitles(titles: string[], token: string, mode: 
 	return result;
 }
 
-async function scorePilotTitles(titles: string[], token: string, metrics: PilotMetrics): Promise<PilotResponse> {
+async function scorePilotTitles(titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
 	const cache = await openPilotScoreCache(PILOT_SCORE_URL, token, titles);
 	const cachedCount = cache.scores.size;
 	const missing = titles.filter((title) => !cache.scores.has(title));
 	let retryAt: number | undefined;
 	if (missing.length) {
-		const result = await requestPilotScores(missing, token, metrics);
+		const result = await requestPilotScores(missing, token, metrics, hasConsent);
 		if (result && "error" in result) {
 			await cache.clear();
 			return result;
@@ -101,12 +101,14 @@ async function scorePilotTitles(titles: string[], token: string, metrics: PilotM
 
 type WorkerResult = { rows: PilotRow[]; inputTokens?: number } | { retryAt: number } | { error: "token" };
 
-async function requestPilotScores(titles: string[], token: string, metrics: PilotMetrics): Promise<WorkerResult | undefined> {
+async function requestPilotScores(titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<WorkerResult | undefined> {
 	const pausedUntil = await readPilotCooldown();
 	if (pausedUntil > Date.now()) {
 		metrics.cooldownSkips = 1;
 		return { retryAt: pausedUntil };
 	}
+	// Automatic scoring may have been disabled while waiting on the cache or cooldown.
+	if (hasConsent && !await hasConsent()) return;
 
 	const items = titles.map((title, index) => ({ id: `t${index + 1}`, title }));
 	metrics.workerRequests = 1;

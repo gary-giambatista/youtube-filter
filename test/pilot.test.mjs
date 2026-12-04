@@ -243,6 +243,10 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	});
 	const toggle = popup.querySelector("#pilot-auto-toggle");
 	await waitFor(() => !toggle.disabled);
+	assert.equal(toggle.textContent, "Allow title sharing and enable");
+	assert.equal(toggle.getAttribute("aria-describedby"), "pilot-auto-disclosure pilot-auto-scope");
+	assert.match(popup.querySelector("#pilot-auto-disclosure").textContent, /64 recommendation titles.*local YouFilter scoring server and TypeSafe/);
+	popup.querySelector("#pilot-auto").open = true;
 	assert.equal(requests.length, 0);
 	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["No consent"] }, {
 		id: extensionId, url: page.location.href, tab: { id: 1 }, frameId: 0,
@@ -276,8 +280,9 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	assert.deepEqual(requests.map(items => items[0].title), ["Pilot title 0", "Fresh watch title"]);
 	const reopened = openPopup().querySelector("#pilot-auto-toggle");
 	await waitFor(() => !reopened.disabled && reopened.textContent === "Disable in this tab");
+	assert.equal(reopened.closest("details").open, true);
 	reopened.click();
-	await waitFor(() => !reopened.disabled && reopened.textContent === "Enable in this tab");
+	await waitFor(() => !reopened.disabled && reopened.textContent === "Allow title sharing and enable");
 	assert.equal(blurred().length, 0);
 	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 2);
 	assert.equal((await session.get())[PILOT_METRICS_KEY].scoringClicks, 0);
@@ -293,17 +298,47 @@ test("disabling automatic filtering discards pending scores", async (t) => {
 	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
 	const toggle = popup.querySelector("#pilot-auto-toggle");
 	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
 	popup.querySelector("#pilot-token").value = "automatic-test-token";
 	toggle.click();
 	await waitFor(() => !toggle.disabled && !!pending);
 	toggle.click();
-	await waitFor(() => toggle.textContent === "Enable in this tab");
+	await waitFor(() => toggle.textContent === "Allow title sharing and enable");
 	pending(automaticTestResponse(items));
 	await waitFor(() => popup.querySelector("#pilot-auto-status").textContent.includes("disabled"));
 	for (let attempts = 0; !(await session.get())[PILOT_METRICS_KEY] && attempts < 30; attempts++) await delay(10);
 	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 1);
 	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
 	assert.equal(Object.keys(await session.get()).some(key => key.startsWith("pilotReviewScored:")), false);
+});
+
+test("disabling automatic filtering before the Worker request is sent stops a queued batch", async (t) => {
+	let requests = 0;
+	const { page, popup, session } = setup(t, async () => { requests++; return new Response(null, { status: 503 }); }, 2);
+	let releaseCooldown;
+	const readSession = session.get;
+	session.get = async (key) => {
+		if (key === "pilotScoreCooldown") await new Promise((resolve) => { releaseCooldown = resolve; });
+		return readSession(key);
+	};
+	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "automatic-queued-token";
+	toggle.click();
+	await waitFor(() => !toggle.disabled && !!releaseCooldown);
+	toggle.click();
+	await waitFor(() => !toggle.disabled && toggle.textContent === "Allow title sharing and enable");
+	releaseCooldown();
+	let metrics;
+	for (let attempts = 0; !metrics && attempts < 30; attempts++) {
+		await delay(10);
+		metrics = (await session.get())[PILOT_METRICS_KEY];
+	}
+	assert.equal(metrics?.automaticBatches, 1);
+	assert.equal(metrics.workerRequests, 0);
+	assert.equal(requests, 0);
 });
 
 test("automatic scrolling scores near cards one batch at a time, preserves reveals, and caps work on the page", async (t) => {
@@ -337,6 +372,7 @@ test("automatic scrolling scores near cards one batch at a time, preserves revea
 	});
 	const toggle = popup.querySelector("#pilot-auto-toggle");
 	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
 	popup.querySelector("#pilot-token").value = "automatic-scroll-token";
 	toggle.click();
 	const blurred = () => grid.querySelectorAll(".yt-pilot-preview-blur");
@@ -389,6 +425,7 @@ test("automatic scoring waits for the Worker cooldown before retrying visible ti
 	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
 	const toggle = popup.querySelector("#pilot-auto-toggle");
 	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
 	popup.querySelector("#pilot-token").value = "automatic-cooldown-token";
 	toggle.click();
 	await waitFor(() => requests.length === 1);
@@ -763,6 +800,7 @@ test("the hosted pilot build uses one validated HTTPS host and scores through th
 	await score(popup, token);
 	assert.equal(workerCalls, 1);
 	assert.equal(popup.querySelector("#pilot-destination").textContent, "youfilter-fixture.example.com");
+	assert.match(popup.querySelector("#pilot-auto-disclosure").textContent, /YouFilter scoring server on Cloudflare and TypeSafe/);
 	assert.equal(popup.querySelector("#pilot-status").textContent, "Scored 1 of 1 recommendations.");
 });
 
