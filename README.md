@@ -51,7 +51,7 @@ The Worker accepts `POST /v1/score` with a JSON `items` array of up to 16 `{ id,
 1. Add `YOUFILTER_PILOT_TOKEN` to the ignored `.env.local` alongside `TYPESAFE_API_KEY`. Generate a separate value with `openssl rand -hex 32`.
 2. Run `npm run worker:dev` to serve the local Worker at `127.0.0.1:8787`.
 3. Run `npm run build:pilot`. In a Chrome test profile, load `dist-pilot/` as an unpacked extension and refresh a YouTube home or watch tab.
-4. Open the scoring popup, enter the **pilot token**, and click **Score recommendations**. The popup displays both scores and keeps videos visible while scoring. The Shorts setting works independently.
+4. Open the popup, enter the token under **Pilot access**, then open **Developer tools → Score recommendations**. The popup displays both scores and keeps videos visible while scoring. The Shorts setting works independently.
 
 Scoring sends at most 16 deduplicated titles with temporary request IDs to the Worker and TypeSafe. The pilot reuses successful score pairs for up to five minutes, across popup openings and extension worker restarts. The cache keeps up to 256 score pairs indexed by title fingerprints and scoped to the Worker endpoint, pilot token, model, and rubric. Only uncached titles go to the Worker. The popup shows the cached count, and missing scores can be requested again on the next click. The cache and pilot token are cleared at the end of the Chrome extension session.
 
@@ -65,9 +65,9 @@ For blurred cards, choose **Blur** or **Show normally** under **Hover previews o
 
 ### Test automatic negativity filtering
 
-In a pilot build, open a YouTube Home or watch page, enter the pilot token, and expand **Automatic negativity filtering**. The disclosure explains what is sent, who receives it, and how long the opt-in lasts. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. Cards with unavailable scores stay visible.
+In a pilot build, open a YouTube Home or watch page. In the **Negativity filtering** panel, read the disclosure and enter the token under **Pilot access** if needed. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. Cards with unavailable scores stay visible.
 
-Use **Match strength** to select Weak, Normal, or Strong. Choose **Blur** or **Hide completely** under **Flagged cards**. For blurred cards, choose **Blur** or **Show normally** for hover previews. The defaults are Normal strength and blur for cards and previews. The pilot saves these choices on the device and reapplies existing scores locally when they change. Revealed cards stay visible for the page. Each tab still needs its own opt-in.
+Open **Filter settings** to select Weak, Normal, or Strong under **Match strength**. Choose **Blur** or **Hide completely** under **Flagged cards**. For blurred cards, choose **Blur** or **Show normally** for hover previews. The defaults are Normal strength and blur for cards and previews. The pilot saves these choices on the device and reapplies existing scores locally when they change. Revealed cards stay visible for the page. Each tab still needs its own opt-in.
 
 Use **Show this video** to reveal a blurred card. Use **Show** next to the hidden count to restore hidden cards. **Disable in this tab** clears automatic filtering and stops queued batches from sharing titles. Requests already sent may finish. The page budget survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
 
@@ -87,7 +87,7 @@ After scoring, choose **Download metrics JSON** to save a snapshot before restar
 
 ### Label a holdout sample
 
-Open **Blind review** in the scoring popup, then select **Collect titles for review**. Use **Keep** or **Flag** based on the title and leave uncertain rows unlabeled. Scroll or switch YouTube pages to capture more titles. Capture and labeling stay local and work without a pilot token or Worker. Labels last for the Chrome extension session, so download them before restarting Chrome or reloading the extension.
+Open **Developer tools → Blind review** in the popup, then select **Collect titles for review**. Use **Keep** or **Flag** based on the title and leave uncertain rows unlabeled. Scroll or switch YouTube pages to capture more titles. Capture and labeling stay local and work without a pilot token or Worker. Labels last for the Chrome extension session, so download them before restarting Chrome or reloading the extension.
 
 Select **Download holdout JSON** to save the labeled dataset. Titles with scores already shown in that session are excluded. A usable quality sample needs both Keep and Flag labels. To benchmark the context rubric with the development cutoff of `0.89`, run:
 
@@ -168,7 +168,7 @@ The current private pilot scores at `https://youfilter-scoring-pilot.youfilter.w
    npm run build:pilot:hosted
    ```
 
-5. Load `dist-pilot-hosted/` in a Chrome test profile, refresh a YouTube home or watch tab, and enter the hosted pilot token. The manifest grants HTTPS access only to the configured host. Verify that the popup displays that host and the **Score recommendations** button returns scores. [Chrome extension host permissions](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)
+5. Load `dist-pilot-hosted/` in a Chrome test profile, refresh a YouTube Home or watch tab, and enter the hosted token under **Pilot access**. The manifest grants HTTPS access only to the configured host. Open **Developer tools** to check the hostname and verify that **Score recommendations** returns scores. [Chrome extension host permissions](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)
 
 The Worker requires the pilot token and checks the rate limit before sending eligible batches to Jev. The initial threshold is 12 batches per minute in each Cloudflare location. Cloudflare's counters are approximate and each location has its own limit. The deployment profile leaves preview URLs disabled. [Cloudflare rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
 

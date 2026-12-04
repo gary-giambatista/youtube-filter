@@ -29,7 +29,7 @@ async function initialize() {
 
 async function initializePilot() {
 	const section = document.querySelector<HTMLElement>("#pilot");
-	const form = section?.querySelector("form");
+	const form = section?.querySelector("#pilot-score-form");
 	const tokenField = section?.querySelector<HTMLInputElement>("#pilot-token");
 	const button = form?.querySelector("button");
 	const simulate = section?.querySelector<HTMLButtonElement>("#pilot-simulate");
@@ -59,6 +59,8 @@ async function initializePilot() {
 	}
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
 	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
+	const access = tokenField.closest("details");
+	if (access) access.open = !tokenField.value;
 	void initializeAutomaticToggle(section, tokenField);
 	await refreshMetrics?.();
 	await restore();
@@ -69,6 +71,7 @@ async function initializePilot() {
 		const token = mode === "live" ? tokenField.value.trim() : undefined;
 		if (token !== undefined && !isPilotToken(token)) {
 			status.textContent = "Enter a valid pilot token.";
+			focusPilotToken(tokenField);
 			return;
 		}
 		button.disabled = simulate.disabled = true;
@@ -130,6 +133,14 @@ async function initializePilot() {
 		void runScoring("live");
 	});
 	simulate.addEventListener("click", () => { void runScoring("simulated"); });
+}
+
+function focusPilotToken(tokenField: HTMLInputElement) {
+	const automatic = tokenField.closest<HTMLDetailsElement>("#pilot-auto");
+	const access = tokenField.closest("details");
+	if (automatic) automatic.open = true;
+	if (access) access.open = true;
+	tokenField.focus();
 }
 
 function watchDailyLimit(status: HTMLElement) {
@@ -209,6 +220,7 @@ async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLI
 	let failure: PilotAutomaticFailure | undefined;
 	const renderState = () => {
 		button.textContent = enabled ? "Disable in this tab" : "Allow title sharing and enable";
+		button.classList.toggle("primary", !enabled);
 		retry.hidden = !enabled || !failure?.canRetry;
 		if (enabled && failure) {
 			const reason = failure.reason === "token" ? "The scoring server rejected the pilot token."
@@ -242,7 +254,7 @@ async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLI
 		const token = tokenField.value.trim();
 		if (nextEnabled && !isPilotToken(token)) {
 			status.textContent = "Enter a valid pilot token first.";
-			tokenField.focus();
+			focusPilotToken(tokenField);
 			return;
 		}
 		button.disabled = retry.disabled = true;

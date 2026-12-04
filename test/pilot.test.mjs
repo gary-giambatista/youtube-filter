@@ -178,12 +178,37 @@ async function waitFor(predicate) {
 }
 
 async function score(popup, token) {
-	const button = popup.querySelector("#pilot button");
+	const button = popup.querySelector("#pilot-score-submit");
+	popup.querySelector("#pilot-tools").open = true;
 	await waitFor(() => !button.disabled);
 	popup.querySelector("#pilot-token").value = token;
 	button.click();
 	await waitFor(() => !button.disabled);
 }
+
+test("the pilot presents automatic filtering first and keeps developer tools collapsed", async (t) => {
+	const { popup } = setup(t, () => assert.fail("Opening the popup must not score titles"), 2);
+	const automatic = popup.querySelector("#pilot-auto");
+	const tools = popup.querySelector("#pilot-tools");
+	const access = popup.querySelector("#pilot-access");
+	const manual = popup.querySelector("#pilot-score-submit");
+	await waitFor(() => !manual.disabled);
+	assert.equal(automatic.nextElementSibling, tools);
+	assert.equal(automatic.open, true);
+	assert.equal(popup.querySelector("#pilot-settings").open, false);
+	assert.equal(popup.querySelector("#pilot-settings").contains(popup.querySelector("#pilot-auto-strength")), true);
+	assert.equal(tools.open, false);
+	assert.equal(access.open, true);
+	for (const id of ["pilot-score-submit", "pilot-simulate", "pilot-metrics", "pilot-review"]) {
+		assert.equal(tools.contains(popup.getElementById(id)), true);
+	}
+	tools.open = true;
+	automatic.open = access.open = false;
+	manual.click();
+	assert.equal(automatic.open, true);
+	assert.equal(access.open, true);
+	assert.equal(popup.activeElement?.id, "pilot-token");
+});
 
 test("the pilot scores at most 16 titles after an explicit click and keeps the cards visible", async (t) => {
 	assert.deepEqual(manifest.host_permissions, ["http://127.0.0.1/*"]);
@@ -856,7 +881,7 @@ test("pilot hover modes cover the matching detached player and keep clear previe
 	assert.equal(external.classList.contains("yt-pilot-hover-blur"), false);
 
 	const reopened = openPopup();
-	await waitFor(() => !reopened.querySelector("#pilot form button").disabled);
+	await waitFor(() => !reopened.querySelector("#pilot-score-submit").disabled);
 	const reopenedMode = reopened.querySelector("#pilot-hover-mode");
 	assert.equal(reopenedMode.value, "show");
 	reopenedMode.value = "blur";

@@ -173,13 +173,18 @@ button:disabled { opacity: .55; cursor: default; }
 button.primary { border-color: var(--button); background: var(--button); color: var(--button-text); }
 button.primary:hover:not(:disabled) { opacity: .89; background: var(--button); }
 
-.pilot-panel { display: grid; gap: 10px; padding: 13px; font-size: 13px; }
-.pilot-panel h2 { font-size: 15px; letter-spacing: -.01em; }
+.pilot-panel { display: grid; gap: 10px; font-size: 13px; }
 .pilot-panel p, .pilot-panel small { color: var(--muted); overflow-wrap: anywhere; }
-.pilot-header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.pilot-header p { font-size: 11px; }
+.pilot-card > summary { padding: 11px 13px; border-radius: inherit; }
+.pilot-card > summary:hover { background: var(--subtle); }
+.pilot-card[open] > summary { border-radius: 13px 13px 0 0; }
+#pilot-title { font-size: 15px; letter-spacing: -.01em; }
+.pilot-card-body { display: grid; gap: 9px; padding: 11px 13px 13px; border-block-start: 1px solid var(--line); }
+.pilot-panel summary { font-weight: 650; }
 .pilot-panel label { display: block; margin-block-end: 4px; font-weight: 600; }
-.pilot-panel form button { margin-block-start: 8px; }
+.pilot-settings { display: grid; gap: 8px; }
+.pilot-setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(10rem, 1.2fr); align-items: center; gap: 10px; }
+.pilot-setting label { margin: 0; }
 
 #pilot-match-preview {
   padding: 10px;
@@ -202,9 +207,8 @@ button.primary:hover:not(:disabled) { opacity: .89; background: var(--button); }
 .pilot-panel li { padding: 5px 4px 5px 0; }
 .pilot-panel small { display: block; margin-block-start: 3px; font-size: 11px; }
 
-.pilot-panel details { border-block-start: 1px solid var(--line); padding-block-start: 9px; }
-.pilot-panel summary { font-weight: 650; }
-.pilot-panel details > :not(summary) { margin-block-start: 8px; }
+.pilot-card-body details { border-block-start: 1px solid var(--line); padding-block-start: 8px; }
+.pilot-card-body details > :not(summary) { margin-block-start: 8px; }
 #pilot-review-titles select { display: block; margin-block-start: 4px; }
 #pilot-metrics dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 12px; }
 #pilot-metrics dd { text-align: end; }
