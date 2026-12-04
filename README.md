@@ -117,6 +117,8 @@ The live command uses the pinned context rubric and compares single-title calls 
 
 Use `--rubric negativity-context-v2` to evaluate the candidate that focuses on the headline's main hook. The command defaults to `negativity-context-v1`, which is also the pilot's current rubric. Once a sample informs a rubric change, use it for development comparisons and save a separate sample for validation.
 
+Use `--rubric negativity-context-v3` to test revised context wording for ordinary content, light teasing, and tentative reactions. It keeps the original negativity question and the same preset cutoffs so the benchmark isolates the context wording change.
+
 Use `--rubric negativity-choice-v2` to test one choice question per title. The negativity score is the sum of the probabilities for direct personal attack and asserted alarm. The same three strength cutoffs apply to that score. The report omits the separate context cutoff for this rubric. This option applies to the benchmark.
 
 Use `--confirm-borderline` to test a second Jev pass on titles Normal would flag and Weak would keep. These titles have a negativity score of at least 89% and below 95%, with ordinary context below 60%. The second pass requires a confirmation score of at least 90%. It keeps the title visible if the confirmation is missing or falls below that threshold. Read `borderlineConfirmation` for how many titles were checked, the extra requests, and the revised quality result. The top-level result and exit status still describe the original comparison. With `--prepare`, `maximumConfirmationRequests` is an upper bound on extra calls. This experiment runs through the benchmark.

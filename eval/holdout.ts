@@ -5,7 +5,8 @@ import { basename, extname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { isJevContextRubric, JEV_CONFIRMATION_RUBRIC, JEV_CONTEXT_RUBRIC, JEV_EXPLICIT_FRAMING_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC, JEV_MODEL, type JevContextRubricVersion } from "../src/shared/jev.ts";
+import { isJevContextRubric, JEV_CONFIRMATION_RUBRIC, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_RUBRICS,
+	JEV_EXPLICIT_FRAMING_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC, JEV_MODEL, type JevContextRubricVersion } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
@@ -199,7 +200,7 @@ async function main() {
 		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
 	}
 	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
-		throw new Error("Use negativity-context-v1, negativity-context-v2, or negativity-choice-v2 for --rubric.");
+		throw new Error(`Use one of ${[...JEV_CONTEXT_RUBRICS, JEV_EXPLICIT_FRAMING_RUBRIC].join(", ")} for --rubric.`);
 	}
 	const { rubric } = values;
 	const confirmBorderline = values["confirm-borderline"];

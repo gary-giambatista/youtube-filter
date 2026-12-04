@@ -63,6 +63,20 @@ test("explicit framing asks one choice per title and flags only direct attacks o
 	assert.equal(readJevProbability({ type: "choice", probabilities: { direct_personal_attack: 0.875, asserted_alarm: 0.125 } }, JEV_EXPLICIT_FRAMING_RUBRIC), undefined);
 });
 
+test("the new context experiment changes only the context question", () => {
+	const items = [{ id: "t1", title: "An uncertain forecast" }, { id: "t2", title: "A direct attack" }];
+	const baseline = buildJevRequest(items, "negativity-context-v1");
+	const candidate = buildJevRequest(items, "negativity-context-v3");
+	assert.equal(candidate.model, baseline.model);
+	assert.deepEqual(candidate.state, baseline.state);
+	assert.deepEqual(Object.keys(candidate.questions), Object.keys(baseline.questions));
+	for (const { id } of items) {
+		assert.deepEqual(candidate.questions[id], baseline.questions[id]);
+		assert.notDeepEqual(candidate.questions[id + "_context"], baseline.questions[id + "_context"]);
+		assert.match(candidate.questions[id + "_context"].instructions, /key t[12]/);
+	}
+});
+
 test("context scores can keep reviews visible and missing context cannot flag a title", async () => {
 	const examples = readExamples([
 		"calibration\tkeep\tA review of the worst camera I own",
