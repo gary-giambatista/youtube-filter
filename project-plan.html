@@ -123,6 +123,7 @@
       <p class="eyebrow">On this page</p>
       <ul>
         <li><a href="#recommendation">Recommendation</a></li>
+        <li><a href="#user-guide">User guide</a></li>
         <li><a href="#progress">Progress</a></li>
         <li><a href="#assessment">Repository assessment</a></li>
         <li><a href="#extension">Extension repair</a></li>
@@ -141,6 +142,59 @@
           <p><strong>Try Jev in a small TypeScript Cloudflare Worker.</strong> Use the official SDK for a local experiment and the documented HTTP endpoint from the Worker. Start with the browser cache. Keep Jake’s Rust backend in Git as a reference and as a route back to a container deployment if needed.</p>
         </div>
         <p class="notice">Automatic negativity filtering is the first public release target. Use the Shorts-only package as a local test build while qualifying the core filter. Custom semantic tags, accounts, and billing follow the baseline. See <a href="README.md">README</a> and <a href="plans.md">earlier project notes</a>.</p>
+      </section>
+
+      <section id="user-guide" aria-labelledby="user-guide-title">
+        <h2 id="user-guide-title">User guide</h2>
+        <p><strong>Start with the filter.</strong> Most testers can browse YouTube as usual and share feedback when a result surprises them. Manual scoring, simulation, metrics, and Blind review are optional tools in the private pilot.</p>
+        <div class="stack">
+          <div>
+            <h3>Try automatic filtering</h3>
+            <ol>
+              <li>Open YouTube Home or a video watch page with recommendations. Open YouFilter.ai from the Chrome toolbar. <strong>Hide Shorts</strong> works independently.</li>
+              <li>In the hosted pilot, read the disclosure under <strong>Negativity filtering</strong>. Enter the pilot token under <strong>Pilot access</strong> and choose <strong>Allow title sharing and enable</strong>. This starts scoring nearby recommendations in the current tab as you browse and scroll.</li>
+              <li>Open <strong>Filter settings</strong> to choose a match strength and whether to blur or hide flagged cards. If you choose <strong>Blur</strong>, you can also choose whether hover previews are blurred or shown normally.</li>
+              <li>Select <strong>Show this video</strong> to reveal one blurred card or <strong>Show</strong> next to the hidden count to restore hidden cards. <strong>Disable in this tab</strong> clears automatic filtering. Reveals last for the current page.</li>
+            </ol>
+            <p class="notice">If the popup says negativity filtering is unavailable, you may have the Shorts-only build. The hosted pilot instructions explain how to load the unpacked pilot. <a href="README.md#hosted-scoring-pilot-on-cloudflare-workers">Hosted pilot setup</a></p>
+          </div>
+          <div>
+            <h3>Score a page and read the results</h3>
+            <ol>
+              <li>Use a YouTube tab with automatic filtering off. Open <strong>Developer tools</strong> and select <strong>Score recommendations</strong>. This scores up to 16 titles and leaves the cards visible while you inspect the results.</li>
+              <li><strong>Negativity</strong> measures how strongly the title uses hostility, ridicule, or alarmism. <strong>Ordinary context</strong> measures how strongly it reads as reporting, a review, gameplay, sports, or another everyday use. A title flags when it meets the strength cutoff and ordinary context is below 60%.</li>
+              <li>Use <strong>Match strength preview</strong> to see which titles <strong>Would flag</strong> or <strong>Would keep</strong>. Apply with <strong>Blur flagged titles</strong> or <strong>Hide flagged titles</strong>. Changes reuse the current scores. Choose <strong>Clear page preview</strong> when you’re done.</li>
+            </ol>
+            <div class="host-table">
+              <table aria-label="Negativity score cutoffs by match strength">
+                <thead><tr><th scope="col">Match strength</th><th scope="col">Minimum negativity score</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Weak</th><td>95%. Flags fewer titles.</td></tr>
+                  <tr><th scope="row">Normal</th><td>89%. The default.</td></tr>
+                  <tr><th scope="row">Strong</th><td>86%. Flags more titles.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="notice">For example, a title at 92% negativity and 20% ordinary context flags at Normal. At 70% ordinary context, the same negativity score keeps the title visible. The 90% release target measures how often a reviewer agrees with the titles YouFilter flags across a sample.</p>
+          </div>
+          <div>
+            <h3>Practice with simulated matches</h3>
+            <p>On a page with recommendations, open <strong>Developer tools → Simulate negative results</strong>. The first title qualifies at every strength, the second at Normal and Strong, and the third at Strong. Apply an effect and try reveal, restore, and hover. The simulation uses made-up scores locally and leaves scoring metrics unchanged.</p>
+          </div>
+          <div>
+            <h3>Share useful feedback</h3>
+            <ul>
+              <li><strong>A surprising match or miss.</strong> Share the title, what you expected, what happened, and the strength you used. Include the two scores if you already ran manual scoring. Mention whether you were on Home or a watch page.</li>
+              <li><strong>A display or scoring problem.</strong> Describe what you were doing, such as scrolling, hovering, switching tabs, or revealing a card. Include the status message or a screenshot cropped to the relevant card or control. If a token was rejected or scoring is unavailable, the popup offers <strong>Retry automatic scoring</strong> when the page has room for another batch.</li>
+              <li><strong>Slow or unavailable scoring.</strong> After reproducing it, open <strong>Developer tools → Scoring metrics → Download metrics JSON</strong> before restarting Chrome. The file has counts and timing, including cache hits and request failures. Titles, URLs, and credentials stay out of the metrics export.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Join an optional blind review</h3>
+            <p>If you volunteer to label a sample, use a fresh YouTube tab with automatic filtering off. Before scoring those titles, select <strong>Developer tools → Blind review → Collect titles for review</strong>. Label personal ridicule, pile-ons, and alarmist hooks <strong>Flag</strong>. Label ordinary reporting, reviews, games, and ambiguous framing <strong>Keep</strong>. Leave a title <strong>Unlabeled</strong> when you want to skip it. Select <strong>Download holdout JSON</strong> before closing Chrome or reloading the extension.</p>
+            <p>If you receive a standalone review packet, open it offline, choose <strong>Keep</strong>, <strong>Flag</strong>, or <strong>Skip</strong>, and use <strong>Download labels JSON</strong> to save your progress. Reopen the same packet and use <strong>Load saved labels</strong> to resume. Both export formats include the reviewed titles. Share your label file with the project team when you’re ready. <a href="README.md#prepare-a-fresh-blind-review">Offline review instructions</a></p>
+          </div>
+        </div>
       </section>
 
       <section id="progress" aria-labelledby="progress-title">
