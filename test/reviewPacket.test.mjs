@@ -9,7 +9,7 @@ import { JSDOM } from "jsdom";
 import { compareReviews } from "../eval/compareReviews.ts";
 import { prepareReviews } from "../eval/holdout.ts";
 import { makeHoldoutExamples } from "../eval/jev.ts";
-import { renderReviewPacket } from "../eval/reviewPacket.ts";
+import { readReviewPacketTitles, renderReviewPacket } from "../eval/reviewPacket.ts";
 import { HOLDOUT_SCHEMA, readHoldout } from "../src/shared/holdout.ts";
 
 test("review packets mix scored disagreements with controls without disclosing old labels", async (t) => {
@@ -45,6 +45,28 @@ test("review packets mix scored disagreements with controls without disclosing o
 		["A careful review", "A charged sports headline", "A hostile borderline title", "An explicit insult"]);
 	window.close();
 	await assert.rejects(runPacket(), /does not match the supplied labels and exclusions/);
+});
+
+test("fresh packets deduplicate titles and exclude previous datasets before review", async (t) => {
+	const folder = await mkdtemp(join(tmpdir(), "youfilter-fresh-packet-"));
+	t.after(() => rm(folder, { recursive: true, force: true }));
+	const input = join(folder, "fresh.txt");
+	const corpus = join(folder, "development.tsv");
+	const review = join(folder, "tuned-review.json");
+	await Promise.all([
+		writeFile(input, "FRESH ONE\r\nfresh   one\r\n\r\nold   news\r\nOLD REVIEW\r\nFresh two\r\n"),
+		writeFile(corpus, "calibration\tkeep\tOld news\n"),
+		writeFile(review, JSON.stringify({ schema: HOLDOUT_SCHEMA, items: [{ title: "Old review", label: "flag" }] })),
+	]);
+	const runPacket = (...args) => promisify(execFile)(process.execPath, ["eval/reviewPacket.ts", "--fresh", input,
+		"--exclude", corpus, "--exclude", review, ...args]);
+	const { stdout } = await runPacket();
+	assert.deepEqual(readReviewPacketTitles(stdout).sort(), ["FRESH ONE", "Fresh two"]);
+	assert.match(stdout, /data-filename="youfilter-holdout\.json"/);
+	assert.doesNotMatch(stdout, /old   news|OLD REVIEW|development\.tsv|tuned-review\.json/);
+	await assert.rejects(runPacket("--report", review), /Usage:/);
+	await writeFile(input, "old news\nold review\n");
+	await assert.rejects(runPacket(), /No fresh titles remain/);
 });
 
 test("the offline review exports only the reviewer's chosen labels and treats titles as text", async (t) => {

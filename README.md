@@ -115,6 +115,17 @@ Use `--confirm-borderline` to test a second Jev pass on titles Normal would flag
 
 Use `--review-borderline-context` to test the same candidates for a clear reason to keep them visible. It withdraws a flag when the context score is at least 70% or the answer is missing. The cutoff came from development replay and stayed fixed for the 68-title test in the [project plan](project-plan.html). The report stores the revised results, case scores, and added requests under `borderlineContextReview`. With `--prepare`, see `maximumContextReviewRequests` for the extra-call upper bound.
 
+### Prepare a fresh blind review
+
+Save candidates in a UTF-8 text file with one video title per line. Pass every dataset used to tune the filter so the packet can exclude previous titles before review.
+
+```sh
+mkdir -p output
+npm run --silent eval:review-packet -- --fresh ./candidate-titles.txt --exclude eval/titles.tsv --exclude ./prior-labels.json > output/fresh-review.html
+```
+
+The page deduplicates titles and presents them in mixed order. It works offline and includes only titles and labeling instructions. Open it locally, choose **Keep**, **Flag**, or **Skip**, and download `youfilter-holdout.json` before closing the page. Use the same exclusions with `eval:holdout --prepare` to verify the exported sample and count planned requests before live scoring.
+
 ### Get a second blind opinion
 
 Generate a standalone review page from one or more reports for the same sample. Supply the same label exports and exclusions used for the reports.

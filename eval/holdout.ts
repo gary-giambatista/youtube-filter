@@ -70,7 +70,7 @@ export function mergeReviews(reviews: readonly ReviewExport[], excludedIdentitie
 	};
 }
 
-async function readExclusionFile(path: string) {
+export async function readExclusionFile(path: string) {
 	const name = basename(path);
 	try {
 		const input = await readFile(path, "utf8");

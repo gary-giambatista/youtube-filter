@@ -265,6 +265,8 @@
             <p>The offline review packet generator combines cases that disagreed with the original label in one or more benchmark reports and mixes in agreement controls. It verifies the sample fingerprint before selecting cases. A second reviewer sees titles and the rubric, then downloads labels in the existing holdout format. The packet contains development cases for checking agreement. Save a separate set of titles for release validation.</p>
             <p>The first packet has 14 titles from the signed-out recommendations and public search sample. Chrome opened it locally and downloaded the chosen labels without a network request.</p>
             <p>The local comparison matches labels by normalized title and shows Keep and Flag changes. It can use the HTML packet to separate skipped assignments from labels submitted for other titles. Agreement is measured only on overlapping labels. The first packet is ready for an independent reviewer.</p>
+            <p>The same tool can turn an unscored title list into a release review packet. It checks the supplied development datasets for overlaps before showing the titles to a reviewer and exports directly to the holdout benchmark. Keep the model, rubric, and cutoffs fixed until the new labels are in.</p>
+            <p>The December 3 packet contains 87 unscored public titles. It combines 55 recommendations from signed-out watch pages and 32 search results chosen to exercise harder cases. These sources support a release check on varied titles. Precision in this sample depends on that mix. Chrome verified the offline label download and the benchmark accepted the export. The sample awaits independent labels.</p>
           </div>
         </div>
       </section>
