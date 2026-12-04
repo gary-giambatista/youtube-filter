@@ -1,4 +1,4 @@
-import { matchesNegativity, NEGATIVITY_CONTEXT_LIMIT, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength, type NegativityStrength } from "../shared/negativity";
+import { matchesNegativity, NEGATIVITY_CONTEXT_LIMIT, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength } from "../shared/negativity";
 import { PILOT_AUTOMATIC_TITLE_LIMIT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotHoverMode, readPilotPreviewOptions,
 	readPilotPreviewRows, readPilotTitles, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState, type PilotRow } from "../shared/pilot";
@@ -35,6 +35,7 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 	const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2 });
 	const preview = section.querySelector<HTMLElement>("#pilot-match-preview");
 	const strengthOptions = section.querySelector<HTMLElement>("#pilot-preview-strength");
+	const presentationOptions = section.querySelector<HTMLElement>("#pilot-preview-presentation");
 	const strength = section.querySelector<HTMLSelectElement>("#pilot-match-strength");
 	const effect = section.querySelector<HTMLSelectElement>("#pilot-preview-effect");
 	const hoverOptions = section.querySelector<HTMLElement>("#pilot-hover-options");
@@ -48,17 +49,18 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 	let capture: Capture | undefined;
 	let simulated = false;
 	let automatic = false;
-	let automaticStrength: NegativityStrength | undefined;
+	let automaticOptions: PilotPreviewOptions | undefined;
 	let flagCount = 0;
 	let activeId: string | undefined;
 	let pendingActions = 0;
 	let pageActions = Promise.resolve();
 
 	function selectedOptions(): PilotPreviewOptions {
+		if (automatic && automaticOptions) return automaticOptions;
 		return {
 			effect: effect?.value === "hide" ? "hide" : "blur",
 			hover: readPilotHoverMode(hoverMode?.value),
-			strength: (automatic ? automaticStrength : undefined) ?? readNegativityStrength(strength?.value),
+			strength: readNegativityStrength(strength?.value),
 		};
 	}
 
@@ -79,6 +81,7 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 		const threshold = NEGATIVITY_MATCH_STRENGTHS[options.strength];
 		if (preview) preview.hidden = !rows.some(({ score }) => score);
 		if (strengthOptions) strengthOptions.hidden = automatic;
+		if (presentationOptions) presentationOptions.hidden = automatic;
 		if (hoverOptions) hoverOptions.hidden = options.effect !== "blur";
 		if (criteria) {
 			criteria.textContent = `Flags titles with at least ${percent.format(threshold)} negativity and ordinary context below ${percent.format(NEGATIVITY_CONTEXT_LIMIT)}.`;
@@ -120,7 +123,7 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 
 	function changeSettings() {
 		render();
-		if (!capture || activeId !== capture.id) return;
+		if (automatic || !capture || activeId !== capture.id) return;
 		const { id, tabId } = capture;
 		const options = selectedOptions();
 		queuePageAction(async () => {
@@ -174,12 +177,12 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 			automatic = false;
 			render();
 		},
-		setAutomaticStrength(next: NegativityStrength) {
-			const changed = selectedOptions().strength !== next;
-			automaticStrength = next;
-			if (automatic && changed) {
+		setAutomaticOptions(next: PilotPreviewOptions) {
+			const previous = selectedOptions();
+			automaticOptions = next;
+			if (automatic) {
 				render();
-				if (status) status.textContent = "";
+				if (status && (previous.strength !== next.strength || previous.effect !== next.effect)) status.textContent = "";
 			}
 		},
 		async restore() {
@@ -196,14 +199,18 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 				activeId = state.id;
 				simulated = state.simulated;
 				automatic = state.automatic === true;
-				if (automatic) automaticStrength ??= options.strength;
-				else if (strength) strength.value = options.strength;
-				if (effect) effect.value = options.effect;
-				if (hoverMode) hoverMode.value = options.hover;
+				if (automatic) {
+					automaticOptions ??= options;
+				} else {
+					if (strength) strength.value = options.strength;
+					if (effect) effect.value = options.effect;
+					if (hoverMode) hoverMode.value = options.hover;
+				}
 				if (scoreStatus) scoreStatus.textContent = simulated ? "Showing simulated scores for this page."
 					: "Showing previously scored recommendations.";
 				render();
-				if (selectedOptions().strength === options.strength) reportPreview(state.count, options.effect);
+				const current = selectedOptions();
+				if (current.strength === options.strength && current.effect === options.effect) reportPreview(state.count, options.effect);
 			} catch {
 				// The active tab can close before it replies.
 			}

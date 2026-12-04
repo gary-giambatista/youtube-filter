@@ -1,7 +1,9 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
-import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SET, PILOT_AUTO_STATE, PILOT_AUTO_STRENGTH_KEY, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR,
-	PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotCooldown, readPilotHoverMode, type PilotResponse } from "../shared/pilot";
-import { NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength, type NegativityStrength } from "../shared/negativity";
+import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_AUTO_FAILURE, PILOT_AUTO_SET, PILOT_AUTO_STATE, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR,
+	PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotAutomaticFailure, readPilotCooldown, readPilotHoverMode,
+	type PilotAutomaticFailure, type PilotPreviewOptions, type PilotResponse } from "../shared/pilot";
+import { observePilotAutomaticOptions, PILOT_AUTOMATIC_OPTION_KEYS } from "../shared/pilotAutomaticOptions";
+import { NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { rememberScoredTitles } from "../shared/pilotReviewStorage";
 import { initializePilotMetrics } from "./pilotMetrics";
 import { initializePilotReview } from "./pilotReview";
@@ -45,8 +47,8 @@ async function initializePilot() {
 	const showDailyLimit = watchDailyLimit(dailyLimitStatus);
 	const refreshMetrics = initializePilotMetrics(section, local ? "local" : "hosted");
 	const refreshReview = initializePilotReview(section);
-	const { showScores, restore, setAutomaticStrength } = initializePilotScorePreview(section, list);
-	void initializeAutomaticStrength(section, setAutomaticStrength);
+	const { showScores, restore, setAutomaticOptions } = initializePilotScorePreview(section, list);
+	initializeAutomaticOptions(section, setAutomaticOptions);
 	const hover = section.querySelector<HTMLSelectElement>("#pilot-hover-mode");
 	if (hover) {
 		const preferences: Record<string, unknown> = await chrome.storage.local.get(PILOT_HOVER_MODE_KEY).catch(() => ({}));
@@ -157,75 +159,111 @@ function watchDailyLimit(status: HTMLElement) {
 	return show;
 }
 
-async function initializeAutomaticStrength(section: HTMLElement, onChange: (strength: NegativityStrength) => void) {
-	const select = section.querySelector<HTMLSelectElement>("#pilot-auto-strength");
-	if (!select) return;
+function initializeAutomaticOptions(section: HTMLElement, onChange: (options: PilotPreviewOptions) => void) {
+	const strength = section.querySelector<HTMLSelectElement>("#pilot-auto-strength");
+	const effect = section.querySelector<HTMLSelectElement>("#pilot-auto-effect");
+	const hover = section.querySelector<HTMLSelectElement>("#pilot-auto-hover");
+	const hoverOptions = section.querySelector<HTMLElement>("#pilot-auto-hover-options");
+	if (!strength || !effect || !hover || !hoverOptions) return;
+	const controls = { strength, effect, hover };
 	const status = document.querySelector("#save-status");
-	let saved: NegativityStrength | undefined;
-	const apply = (value: unknown) => {
-		saved = readNegativityStrength(value);
-		select.value = saved;
-		onChange(saved);
-	};
-	chrome.storage.onChanged.addListener((changes, area) => {
-		if (area === "local" && PILOT_AUTO_STRENGTH_KEY in changes) apply(changes[PILOT_AUTO_STRENGTH_KEY].newValue);
-	});
-	const stored: Record<string, unknown> = await chrome.storage.local.get(PILOT_AUTO_STRENGTH_KEY).catch(() => ({}));
-	if (saved === undefined) apply(stored[PILOT_AUTO_STRENGTH_KEY]);
-	select.disabled = false;
-	select.addEventListener("change", async () => {
-		select.disabled = true;
-		try {
-			await chrome.storage.local.set({ [PILOT_AUTO_STRENGTH_KEY]: readNegativityStrength(select.value) });
-			if (status) status.textContent = "";
-		} catch {
-			select.value = readNegativityStrength(saved);
-			if (status) status.textContent = "Could not save match strength. Try again.";
-		} finally {
-			select.disabled = false;
+	const fields = ["strength", "effect", "hover"] as const;
+	let saved: PilotPreviewOptions | undefined;
+	for (const field of fields) {
+		const select = controls[field];
+		select.addEventListener("change", async () => {
+			if (!saved) return;
+			select.disabled = true;
+			try {
+				await chrome.storage.local.set({ [PILOT_AUTOMATIC_OPTION_KEYS[field]]: select.value });
+				if (status) status.textContent = "";
+			} catch {
+				select.value = saved[field];
+				if (status) status.textContent = "Could not save automatic filtering settings. Try again.";
+			} finally {
+				select.disabled = false;
+			}
+		});
+	}
+	observePilotAutomaticOptions((options) => {
+		for (const field of fields) {
+			controls[field].value = options[field];
+			if (!saved) controls[field].disabled = false;
 		}
+		saved = options;
+		hoverOptions.hidden = options.effect === "hide";
+		onChange(options);
 	});
 }
 
 async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLInputElement) {
 	const details = section.querySelector<HTMLDetailsElement>("#pilot-auto");
 	const button = details?.querySelector<HTMLButtonElement>("#pilot-auto-toggle");
+	const retry = details?.querySelector<HTMLButtonElement>("#pilot-auto-retry");
 	const status = details?.querySelector("#pilot-auto-status");
-	if (!details || !button || !status) return;
+	if (!details || !button || !retry || !status) return;
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
 	const tabId = tab?.id;
 	if (tabId === undefined) return;
 	let enabled = await chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE, tabId }).catch(() => false) === true;
+	let failure: PilotAutomaticFailure | undefined;
 	const renderState = () => {
 		button.textContent = enabled ? "Disable in this tab" : "Allow title sharing and enable";
+		retry.hidden = !enabled || !failure?.canRetry;
+		if (enabled && failure) {
+			const reason = failure.reason === "token" ? "The scoring server rejected the pilot token."
+				: "Automatic scoring paused because the scoring service is unavailable.";
+			const next = !failure.canRetry ? " This page has reached its scoring limit."
+				: failure.reason === "token" ? " Enter the current token, then retry." : "";
+			status.textContent = reason + next;
+			return;
+		}
 		status.textContent = enabled ? "Automatic filtering enabled in this tab." : "";
 	};
+	let receivedFailure = false;
+	chrome.runtime.onMessage.addListener((message: unknown, sender) => {
+		if (sender.id !== chrome.runtime.id || sender.tab?.id !== tabId || sender.frameId !== 0) return;
+		if (!message || typeof message !== "object" || !("type" in message) || message.type !== PILOT_AUTO_FAILURE || !("failure" in message)) return;
+		receivedFailure = true;
+		failure = readPilotAutomaticFailure(message.failure);
+		renderState();
+	});
 	if (enabled) details.open = true;
 	renderState();
 	button.disabled = false;
-	button.addEventListener("click", async () => {
+	if (enabled) {
+		void chrome.tabs.sendMessage(tabId, PILOT_AUTO_FAILURE, { frameId: 0 }).then((value: unknown) => {
+			if (receivedFailure || !enabled) return;
+			failure = readPilotAutomaticFailure(value);
+			renderState();
+		}).catch(() => {});
+	}
+	const update = async (nextEnabled: boolean) => {
 		const token = tokenField.value.trim();
-		if (!enabled && !isPilotToken(token)) {
+		if (nextEnabled && !isPilotToken(token)) {
 			status.textContent = "Enter a valid pilot token first.";
 			tokenField.focus();
 			return;
 		}
-		button.disabled = true;
+		button.disabled = retry.disabled = true;
 		try {
-			const result: unknown = await chrome.runtime.sendMessage({ type: PILOT_AUTO_SET, tabId, enabled: !enabled, token });
+			const result: unknown = await chrome.runtime.sendMessage({ type: PILOT_AUTO_SET, tabId, enabled: nextEnabled, token });
 			if (typeof result !== "boolean") {
 				status.textContent = "Open or refresh a YouTube Home or watch page.";
 				return;
 			}
 			enabled = result;
+			if (!enabled) failure = undefined;
 			renderState();
 			if (!enabled) status.textContent = "Automatic filtering disabled in this tab.";
 		} catch {
 			status.textContent = "Could not update automatic filtering. Try again.";
 		} finally {
-			button.disabled = false;
+			button.disabled = retry.disabled = false;
 		}
-	});
+	};
+	button.addEventListener("click", () => { void update(!enabled); });
+	retry.addEventListener("click", () => { if (enabled && failure?.canRetry) void update(true); });
 }
 
 async function saveSettings(settings: Settings) {

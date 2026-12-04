@@ -65,11 +65,11 @@ For blurred cards, choose **Blur** or **Show normally** under **Hover previews o
 
 ### Test automatic negativity filtering
 
-In a pilot build, open a YouTube Home or watch page, enter the pilot token, and expand **Automatic negativity filtering**. The disclosure explains what is sent, who receives it, and how long the opt-in lasts. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. It blurs matches and keeps cards with unavailable scores visible.
+In a pilot build, open a YouTube Home or watch page, enter the pilot token, and expand **Automatic negativity filtering**. The disclosure explains what is sent, who receives it, and how long the opt-in lasts. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. Cards with unavailable scores stay visible.
 
-Use **Match strength** to select Weak, Normal, or Strong. The default is Normal. The pilot saves the choice on the device and reapplies it to existing scores as soon as you change it. Revealed cards stay visible for the page. Choosing a strength makes no scoring requests. Each tab still needs its own opt-in.
+Use **Match strength** to select Weak, Normal, or Strong. Choose **Blur** or **Hide completely** under **Flagged cards**. For blurred cards, choose **Blur** or **Show normally** for hover previews. The defaults are Normal strength and blur for cards and previews. The pilot saves these choices on the device and reapplies existing scores locally when they change. Revealed cards stay visible for the page. Each tab still needs its own opt-in.
 
-Use **Show this video** to reveal a card or **Disable in this tab** to clear automatic blur and stop queued batches from sharing titles. Requests already sent may finish. The page budget survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
+Use **Show this video** to reveal a blurred card. Use **Show** next to the hidden count to restore hidden cards. **Disable in this tab** clears automatic filtering and stops queued batches from sharing titles. Requests already sent may finish. The page budget survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
 
 Use a separate tab with automatic filtering off when collecting fresh blind labels. Titles scored by the automatic pilot are excluded from Blind review exports. The pilot tracks its automatic batches and manual scoring clicks separately in **Scoring metrics**.
 
@@ -78,6 +78,8 @@ An all-cache request uses the existing scores locally. Token revocation takes ef
 When TypeSafe rate-limits scoring or reports overload, the pilot honors the Worker's `Retry-After` and shows how long to wait. The Worker supplies a three-second pause when TypeSafe omits a usable delay. The pause survives reopening the popup and restarting the extension worker. Cached scores remain available during the pause, and the next scoring click after it expires can request the missing scores.
 
 When the hosted allowance runs out, the popup identifies the daily limit and shows the reset time in your local time zone. The notice also appears when automatic scoring hits the limit.
+
+If an automatic batch fails, the popup explains whether the scoring server rejected the pilot token or scoring is unavailable. Update the token if needed, then choose **Retry automatic scoring** to try the visible unscored titles again. Scored cards stay filtered, and retries count against the page's four-batch limit.
 
 Open **Scoring metrics** in the pilot popup to compare titles checked, cache hits, titles sent, and Worker requests attempted. The totals also show unavailable scores, cooldowns, request failures, and average browser-to-Worker request time. Jev input tokens are totaled only for responses that include usage. The panel shows how many requests reported it. Metrics are session totals stored on this device and contain counts and durations. They reset when Chrome restarts or the extension reloads.
 

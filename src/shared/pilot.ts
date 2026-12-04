@@ -15,6 +15,7 @@ export const PILOT_AUTO_STATE = "youfilterPilotAutoState";
 export const PILOT_AUTO_SET = "youfilterPilotAutoSet";
 export const PILOT_AUTO_CHANGED = "youfilterPilotAutoChanged";
 export const PILOT_AUTO_SCORE = "youfilterPilotAutoScore";
+export const PILOT_AUTO_FAILURE = "youfilterPilotAutoFailure";
 export const PILOT_AUTO_STRENGTH_KEY = "youfilterPilotAutoStrength";
 export const PILOT_PREVIEW_CAPTURE = "youfilterPilotPreviewCapture";
 export const PILOT_PREVIEW_APPLY = "youfilterPilotPreviewApply";
@@ -70,7 +71,14 @@ export function readPilotCooldown(value: unknown): PilotCooldown | undefined {
 	return { retryAt: value.retryAt, reason };
 }
 
-export type PilotResponse = ({ rows: PilotRow[]; cachedCount: number } & Partial<PilotCooldown>) | { error: "token" | "unavailable" };
+type PilotFailureReason = "token" | "unavailable";
+export type PilotAutomaticFailure = { reason: PilotFailureReason; canRetry: boolean };
+export type PilotResponse = ({ rows: PilotRow[]; cachedCount: number } & Partial<PilotCooldown>) | { error: PilotFailureReason };
+
+export function readPilotAutomaticFailure(value: unknown): PilotAutomaticFailure | undefined {
+	if (value && typeof value === "object" && "reason" in value && (value.reason === "token" || value.reason === "unavailable")
+		&& "canRetry" in value && typeof value.canRetry === "boolean") return { reason: value.reason, canRetry: value.canRetry };
+}
 
 export function hostedPilotOrigin(value: string | undefined) {
 	if (!value || !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/?$/i.test(value)) {

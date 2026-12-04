@@ -106,6 +106,7 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 		remove: async (key) => { delete sessionValues[key]; },
 	};
 	const contentPort = createMessagePort();
+	const popupPort = createMessagePort();
 	let backgroundPort;
 	let clockOffset = 0;
 	function restartBackground() {
@@ -135,7 +136,11 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 	page.window.chrome = {
 		runtime: {
 			id: extensionId, getURL, onMessage: contentPort.onMessage,
-			sendMessage: (message) => backgroundPort.send(message, { id: extensionId, url: page.window.location.href, tab: { id: 1 }, frameId: 0 }),
+			async sendMessage(message) {
+				const sender = { id: extensionId, url: page.window.location.href, tab: { id: 1 }, frameId: 0 };
+				await popupPort.send(message, sender);
+				return backgroundPort.send(message, sender);
+			},
 		},
 		storage,
 	};
@@ -146,7 +151,7 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 		window.Blob = Blob;
 		Object.defineProperty(window.crypto, "subtle", { value: webcrypto.subtle });
 		window.chrome = {
-			runtime: { sendMessage: (message) => backgroundPort.send(message, popupSender) },
+			runtime: { id: extensionId, onMessage: popupPort.onMessage, sendMessage: (message) => backgroundPort.send(message, popupSender) },
 			storage: { ...storage, session },
 			tabs: {
 				query: async () => [{ id: 1 }],
@@ -367,6 +372,130 @@ test("a saved automatic strength updates current cards and pending batches witho
 	await selectStrength(scoredWatchPopup, "strong");
 	assert.deepEqual(blurred(), [watchCard]);
 	assert.equal(requests.length, 2);
+});
+
+test("automatic presentation preferences save before scoring and restore cards without rescoring", async (t) => {
+	let requests = 0;
+	const { page, popup, openPopup } = setup(t, async (_url, init) => {
+		requests++;
+		return automaticTestResponse(JSON.parse(init.body).items);
+	}, 2);
+	const [flagged, kept] = page.document.querySelectorAll("ytd-rich-item-renderer");
+	for (const card of [flagged, kept]) placeCard(page, card);
+	const thumbnail = page.document.createElement("yt-thumbnail-view-model");
+	thumbnail.getBoundingClientRect = () => new page.DOMRect(32, 60, 240, 135);
+	flagged.prepend(thumbnail);
+	const change = async (document, id, value) => {
+		const select = document.querySelector(id);
+		await waitFor(() => !select.disabled);
+		select.value = value;
+		select.dispatchEvent(new document.defaultView.Event("change"));
+		await waitFor(() => !select.disabled);
+	};
+	const cover = () => page.document.querySelector(".yt-pilot-thumbnail-blur");
+	const recovery = () => page.document.querySelector(".yt-pilot-preview-recovery");
+	await change(popup, "#pilot-auto-effect", "hide");
+	await waitFor(() => popup.querySelector("#pilot-auto-hover-options").hidden);
+	assert.equal(requests, 0);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "automatic-effect-test-token";
+	toggle.click();
+	await waitFor(() => flagged.classList.contains("yt-pilot-preview-hide"));
+	assert.equal(recovery().querySelector("[role=status]").textContent, "1 hidden");
+	assert.equal(kept.classList.contains("yt-pilot-preview-hide"), false);
+
+	await change(popup, "#pilot-auto-effect", "blur");
+	await waitFor(cover);
+	assert.equal(recovery(), null);
+	await change(popup, "#pilot-auto-hover", "show");
+	await waitFor(() => !cover());
+	assert.equal(flagged.classList.contains("yt-pilot-preview-blur"), true);
+	await change(popup, "#pilot-auto-effect", "hide");
+	await waitFor(recovery);
+
+	const reopened = openPopup();
+	await waitFor(() => reopened.querySelectorAll("#pilot-results li").length === 2 && !reopened.querySelector("#pilot-auto-effect").disabled);
+	assert.equal(reopened.querySelector("#pilot-auto-effect").value, "hide");
+	assert.equal(reopened.querySelector("#pilot-auto-hover").value, "show");
+	assert.equal(reopened.querySelector("#pilot-preview-presentation").hidden, true);
+	recovery().querySelector("button").click();
+	assert.equal(recovery(), null);
+	await change(reopened, "#pilot-auto-effect", "blur");
+	await change(reopened, "#pilot-auto-hover", "blur");
+	assert.equal(flagged.classList.contains("yt-pilot-preview-blur"), false);
+	assert.equal(cover(), null);
+	assert.equal(requests, 1);
+});
+
+test("automatic scoring reports a rejected token and an outage and retries the failed titles in place", async (t) => {
+	const requests = [];
+	const { page, popup, openPopup } = setup(t, async (_url, init) => {
+		const { items } = JSON.parse(init.body);
+		requests.push({ token: init.headers.Authorization, titles: items.map(({ title }) => title) });
+		if (requests.length === 2) return new Response(null, { status: 401 });
+		if (requests.length === 3) return new Response(null, { status: 503 });
+		return automaticTestResponse(items);
+	}, 2);
+	const [first, second] = page.document.querySelectorAll("ytd-rich-item-renderer");
+	placeCard(page, first);
+	placeCard(page, second, page.innerHeight + 500);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "first-test-token";
+	toggle.click();
+	await waitFor(() => first.classList.contains("yt-pilot-preview-blur"));
+	placeCard(page, second);
+	page.dispatchEvent(new page.Event("scroll"));
+	await waitFor(() => /rejected the pilot token/.test(popup.querySelector("#pilot-auto-status").textContent));
+	assert.equal(first.classList.contains("yt-pilot-preview-blur"), true);
+	assert.equal(second.classList.contains("yt-pilot-preview-blur"), false);
+	assert.equal(requests.length, 2);
+
+	const reopened = openPopup();
+	const status = reopened.querySelector("#pilot-auto-status");
+	const retry = reopened.querySelector("#pilot-auto-retry");
+	await waitFor(() => !retry.hidden && /rejected the pilot token/.test(status.textContent));
+	reopened.querySelector("#pilot-token").value = "replacement-test-token";
+	retry.click();
+	await waitFor(() => !retry.disabled && !retry.hidden && /service is unavailable/.test(status.textContent));
+	retry.click();
+	await waitFor(() => second.classList.contains("yt-pilot-preview-blur"));
+	assert.equal(retry.hidden, true);
+	assert.equal(status.textContent, "Automatic filtering enabled in this tab.");
+	assert.deepEqual(requests, [
+		{ token: "Bearer first-test-token", titles: ["Pilot title 0"] },
+		{ token: "Bearer first-test-token", titles: ["Pilot title 1"] },
+		{ token: "Bearer replacement-test-token", titles: ["Pilot title 1"] },
+		{ token: "Bearer replacement-test-token", titles: ["Pilot title 1"] },
+	]);
+});
+
+test("automatic retries stop when the page reaches its batch limit", async (t) => {
+	let requests = 0;
+	const { page, popup } = setup(t, async () => {
+		requests++;
+		return new Response(null, { status: 503 });
+	}, 1);
+	placeCard(page, page.document.querySelector("ytd-rich-item-renderer"));
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	const retry = popup.querySelector("#pilot-auto-retry");
+	const status = popup.querySelector("#pilot-auto-status");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "failed-page-test-token";
+	toggle.click();
+	for (let expected = 1; expected < 4; expected++) {
+		await waitFor(() => requests === expected && !retry.hidden && !retry.disabled);
+		retry.click();
+	}
+	await waitFor(() => /reached its scoring limit/.test(status.textContent));
+	assert.equal(requests, 4);
+	assert.equal(retry.hidden, true);
+	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
+	assert.equal(toggle.textContent, "Disable in this tab");
 });
 
 test("disabling automatic filtering discards pending scores", async (t) => {

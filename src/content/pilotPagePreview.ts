@@ -1,8 +1,9 @@
-import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_SCORE, PILOT_AUTO_STATE, PILOT_AUTO_STRENGTH_KEY,
+import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_FAILURE, PILOT_AUTO_SCORE, PILOT_AUTO_STATE,
 	PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotPreviewOptions, readPilotPreviewRows,
-	type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewState } from "../shared/pilot";
-import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength, type NegativityStrength } from "../shared/negativity";
+	type PilotAutomaticFailure, type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState } from "../shared/pilot";
+import { observePilotAutomaticOptions } from "../shared/pilotAutomaticOptions";
+import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { initializePilotHoverPreview } from "./pilotHoverPreview";
 import { initializePilotThumbnailBlur } from "./pilotThumbnailBlur";
 import { extractVideo, feedVideos, findFeed, findShorts, isRecommendationRoute, WATCH_LINKS, type Video } from "./youtube";
@@ -65,13 +66,13 @@ export function initializePilotPagePreview() {
 	let lastAppliedSnapshot: Snapshot | undefined;
 	let activePreview: ActivePreview | undefined;
 	let automaticEnabled = false;
-	let automaticSuspended = false;
+	let automaticPause: PilotAutomaticFailure["reason"] | "preview" | undefined;
 	let automaticTimer: number | undefined;
 	let automaticInFlight = false;
 	let automaticBatches = 0;
 	let automaticRetryAt = 0;
 	let automaticPreview: ActivePreview | undefined;
-	let automaticStrength: NegativityStrength | undefined;
+	let automaticOptions: PilotPreviewOptions | undefined;
 	const automaticAttempted = new Set<string>();
 	let automaticRevision = 0;
 	let receivedAutomaticSetting = false;
@@ -161,7 +162,7 @@ export function initializePilotPagePreview() {
 				automaticAttempted.clear();
 				automaticBatches = 0;
 				automaticRetryAt = 0;
-				automaticSuspended = false;
+				setAutomaticPause(undefined);
 				automaticPreview = undefined;
 			}
 			cancelAutomaticBatch();
@@ -252,14 +253,14 @@ export function initializePilotPagePreview() {
 	}
 
 	function restoreAutomaticPreview() {
-		if (automaticEnabled && automaticPreview && !activePreview && !automaticSuspended) {
+		if (automaticEnabled && automaticPreview && !activePreview && !automaticPause) {
 			activePreview = automaticPreview;
 			renderPreview(activePreview);
 		}
 	}
 
 	function canScoreAutomatically() {
-		return automaticEnabled && automaticStrength !== undefined && !automaticSuspended && !automaticInFlight && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
+		return automaticEnabled && !!automaticOptions && !automaticPause && !automaticInFlight && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
 			&& !!activeFeed && activeRoute === location.pathname + location.search;
 	}
 
@@ -268,6 +269,19 @@ export function initializePilotPagePreview() {
 		const wait = Math.max(AUTOMATIC_BATCH_DELAY_MS, automaticRetryAt - Date.now());
 		if (wait > 2_147_483_647) return;
 		automaticTimer = window.setTimeout(runAutomaticBatch, wait);
+	}
+
+	function automaticFailure(): PilotAutomaticFailure | null {
+		return automaticPause && automaticPause !== "preview"
+			? { reason: automaticPause, canRetry: automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT } : null;
+	}
+
+	function setAutomaticPause(reason: typeof automaticPause) {
+		if (automaticPause === reason) return;
+		const previous = automaticFailure();
+		automaticPause = reason;
+		const failure = automaticFailure();
+		if (previous || failure) void chrome.runtime.sendMessage({ type: PILOT_AUTO_FAILURE, failure }).catch(() => {});
 	}
 
 	function runAutomaticBatch() {
@@ -279,16 +293,24 @@ export function initializePilotPagePreview() {
 		automaticBatches++;
 		automaticInFlight = true;
 		const revision = automaticRevision;
+		const isCurrentBatch = () => revision === automaticRevision && activeRoute === location.pathname + location.search
+			&& activeFeed === findFeed(location.pathname);
+		const fail = (reason: PilotAutomaticFailure["reason"]) => {
+			for (const title of titles) automaticAttempted.delete(title);
+			setAutomaticPause(reason);
+		};
 		void chrome.runtime.sendMessage({ type: PILOT_AUTO_SCORE, titles }).then((result: unknown) => {
-			if (revision !== automaticRevision || activeRoute !== location.pathname + location.search
-				|| activeFeed !== findFeed(location.pathname)) return;
+			if (!isCurrentBatch()) return;
 			if (!result || typeof result !== "object" || !("rows" in result)) {
-				automaticSuspended = true;
+				fail(result && typeof result === "object" && "error" in result && result.error === "token" ? "token" : "unavailable");
 				return;
 			}
 			const rows = readPilotPreviewRows(result.rows);
 			const expected = new Set(titles);
-			if (!rows || rows.some(({ title }) => !expected.has(title))) return;
+			if (!rows || rows.some(({ title }) => !expected.has(title))) {
+				fail("unavailable");
+				return;
+			}
 			if ("retryAt" in result && typeof result.retryAt === "number" && Number.isSafeInteger(result.retryAt)) {
 				automaticRetryAt = result.retryAt;
 				for (const { title, score } of rows) {
@@ -296,14 +318,14 @@ export function initializePilotPagePreview() {
 				}
 			}
 			const scored = rows.filter(({ score }) => score !== undefined);
-			if (!scored.length) return;
+			if (!scored.length || !automaticOptions) return;
 			automaticPreview ??= { snapshot: { id: crypto.randomUUID(), cards: [] }, rows: [],
-				options: { strength: readNegativityStrength(automaticStrength), effect: "blur", hover: "blur" }, simulated: false, automatic: true };
+				options: automaticOptions, simulated: false, automatic: true };
 			automaticPreview.rows = [...automaticPreview.rows, ...scored];
 			activePreview = automaticPreview;
 			renderPreview(automaticPreview);
 		}).catch(() => {
-			if (revision === automaticRevision) automaticSuspended = true;
+			if (isCurrentBatch()) fail("unavailable");
 		}).finally(() => {
 			automaticInFlight = false;
 			scheduleAutomatic();
@@ -311,27 +333,30 @@ export function initializePilotPagePreview() {
 	}
 
 	function setAutomatic(enabled: boolean) {
-		if (enabled === automaticEnabled) return;
+		if (enabled === automaticEnabled) {
+			if (enabled && automaticFailure()?.canRetry) {
+				setAutomaticPause(undefined);
+				restoreAutomaticPreview();
+				scheduleAutomatic();
+			}
+			return;
+		}
 		cancelAutomaticBatch();
 		automaticEnabled = enabled;
 		if (!enabled && activePreview?.automatic) {
 			activePreview = undefined;
 			clearPreviews();
 		}
-		if (enabled && !activePreview) {
-			automaticSuspended = false;
-		}
+		if (automaticPause !== "preview" || (enabled && !activePreview)) setAutomaticPause(undefined);
 		synchronize(findFeed(location.pathname), location.pathname + location.search);
 		restoreAutomaticPreview();
 	}
 
-	function setAutomaticStrength(value: unknown) {
-		const strength = readNegativityStrength(value);
-		if (automaticStrength === strength) return;
-		const initializing = automaticStrength === undefined;
-		automaticStrength = strength;
+	function setAutomaticOptions(options: PilotPreviewOptions) {
+		const initializing = !automaticOptions;
+		automaticOptions = options;
 		if (automaticPreview) {
-			automaticPreview.options.strength = strength;
+			automaticPreview.options = options;
 			if (activePreview === automaticPreview) renderPreview(automaticPreview);
 		}
 		if (initializing) scheduleAutomatic();
@@ -349,10 +374,13 @@ export function initializePilotPagePreview() {
 			return;
 		}
 		if (sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
-		if (type !== PILOT_COLLECT && type !== PILOT_PREVIEW_CAPTURE && type !== PILOT_PREVIEW_STATE
+		if (type !== PILOT_AUTO_FAILURE && type !== PILOT_COLLECT && type !== PILOT_PREVIEW_CAPTURE && type !== PILOT_PREVIEW_STATE
 			&& type !== PILOT_PREVIEW_CLEAR && type !== PILOT_PREVIEW_APPLY && type !== PILOT_PREVIEW_UPDATE) return;
 		synchronize(findFeed(location.pathname), location.pathname + location.search);
 		switch (type) {
+			case PILOT_AUTO_FAILURE:
+				sendResponse(automaticFailure());
+				return;
 			case PILOT_COLLECT:
 				sendResponse(collectCards(activeFeed).map(({ video }) => video.title));
 				return;
@@ -371,7 +399,7 @@ export function initializePilotPagePreview() {
 				return;
 			case PILOT_PREVIEW_CLEAR:
 				cancelAutomaticBatch();
-				automaticSuspended = true;
+				setAutomaticPause("preview");
 				activePreview = undefined;
 				clearPreviews();
 				sendResponse(0);
@@ -387,30 +415,24 @@ export function initializePilotPagePreview() {
 				if (!options || !rows?.length || rows.some(({ title }) => !capturedTitles.has(title))) return;
 				const simulated = "simulated" in message && message.simulated === true;
 				cancelAutomaticBatch();
-				automaticSuspended = true;
+				setAutomaticPause("preview");
 				lastAppliedSnapshot = source;
 				activePreview = { snapshot: source, rows, options, simulated };
 				sendResponse(renderPreview(activePreview));
 				return;
 			}
 			case PILOT_PREVIEW_UPDATE: {
-				if (!activePreview || !message || typeof message !== "object" || !("id" in message)
+				if (!activePreview || activePreview.automatic || !message || typeof message !== "object" || !("id" in message)
 					|| message.id !== activePreview.snapshot.id || !("options" in message)) return;
 				const options = readPilotPreviewOptions(message.options);
 				if (!options) return;
-				if (activePreview.automatic) options.strength = readNegativityStrength(automaticStrength);
 				activePreview.options = options;
 				sendResponse(renderPreview(activePreview));
 			}
 		}
 	});
 	window.addEventListener("scroll", scheduleAutomatic, { passive: true, capture: true });
-	chrome.storage.onChanged.addListener((changes, area) => {
-		if (area === "local" && PILOT_AUTO_STRENGTH_KEY in changes) setAutomaticStrength(changes[PILOT_AUTO_STRENGTH_KEY].newValue);
-	});
-	void chrome.storage.local.get(PILOT_AUTO_STRENGTH_KEY).catch((): Record<string, unknown> => ({})).then((stored) => {
-		if (automaticStrength === undefined) setAutomaticStrength(stored[PILOT_AUTO_STRENGTH_KEY]);
-	});
+	observePilotAutomaticOptions(setAutomaticOptions);
 	void chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE }).then((enabled: unknown) => {
 		if (!receivedAutomaticSetting && enabled === true) setAutomatic(true);
 	}).catch(() => {});
