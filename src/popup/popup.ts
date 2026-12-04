@@ -1,6 +1,6 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
-import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SET, PILOT_AUTO_STATE, PILOT_HOVER_MODE_KEY, PILOT_SCORE,
-	PILOT_TOKEN_KEY, readPilotHoverMode, type PilotResponse } from "../shared/pilot";
+import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SET, PILOT_AUTO_STATE, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR,
+	PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotCooldown, readPilotHoverMode, type PilotResponse } from "../shared/pilot";
 import { NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { rememberScoredTitles } from "../shared/pilotReviewStorage";
 import { initializePilotMetrics } from "./pilotMetrics";
@@ -32,15 +32,17 @@ async function initializePilot() {
 	const button = form?.querySelector("button");
 	const simulate = section?.querySelector<HTMLButtonElement>("#pilot-simulate");
 	const status = section?.querySelector("#pilot-status");
+	const dailyLimitStatus = section?.querySelector<HTMLElement>("#pilot-daily-limit");
 	const list = section?.querySelector("#pilot-results");
 	const destination = section?.querySelector("#pilot-destination");
 	const automaticDestination = section?.querySelector("#pilot-auto-destination");
-	if (!section || !form || !tokenField || !button || !simulate || !status || !list || !destination || !automaticDestination) return;
+	if (!section || !form || !tokenField || !button || !simulate || !status || !dailyLimitStatus || !list || !destination || !automaticDestination) return;
 	const local = __YOUFILTER_PILOT_ORIGIN__ === LOCAL_PILOT_ORIGIN;
 	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
 	automaticDestination.textContent = local ? "the local YouFilter scoring server" : "the YouFilter scoring server on Cloudflare";
 	const workerName = local ? "local Worker" : "hosted Worker";
 	section.hidden = false;
+	const showDailyLimit = watchDailyLimit(dailyLimitStatus);
 	const refreshMetrics = initializePilotMetrics(section, local ? "local" : "hosted");
 	const refreshReview = initializePilotReview(section);
 	const { showScores, restore } = initializePilotScorePreview(section, list);
@@ -102,7 +104,10 @@ async function initializePilot() {
 			const scored = response.rows.filter((row) => row.score).length;
 			const cacheNote = response.cachedCount ? ` (${response.cachedCount} cached)` : "";
 			const summary = `Scored ${scored} of ${response.rows.length} recommendations${cacheNote}.`;
-			if (response.retryAt) {
+			if (response.reason === PILOT_DAILY_LIMIT_ERROR) {
+				showDailyLimit(response);
+				status.textContent = scored ? summary : "";
+			} else if (response.retryAt) {
 				const seconds = Math.ceil((response.retryAt - Date.now()) / 1_000);
 				const retry = seconds > 0 ? `Try again in ${seconds} second${seconds === 1 ? "" : "s"}.` : "Try scoring again.";
 				status.textContent = scored ? `${summary} ${retry}` : `Scoring paused. ${retry}`;
@@ -122,6 +127,33 @@ async function initializePilot() {
 		void runScoring("live");
 	});
 	simulate.addEventListener("click", () => { void runScoring("simulated"); });
+}
+
+function watchDailyLimit(status: HTMLElement) {
+	let timeout: number | undefined;
+	const show = (value: unknown) => {
+		window.clearTimeout(timeout);
+		const pause = readPilotCooldown(value);
+		if (pause?.reason !== PILOT_DAILY_LIMIT_ERROR || pause.retryAt <= Date.now() || !Number.isFinite(new Date(pause.retryAt).getTime())) {
+			status.hidden = true;
+			status.textContent = "";
+			return;
+		}
+		const reset = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }).format(pause.retryAt);
+		status.hidden = false;
+		status.textContent = `Daily scoring limit reached. Try again after ${reset} (local time).`;
+		timeout = window.setTimeout(() => show(pause), Math.min(pause.retryAt - Date.now(), 2_147_483_647));
+	};
+	let changed = false;
+	chrome.storage.onChanged.addListener((changes, area) => {
+		if (area !== "session" || !(PILOT_COOLDOWN_KEY in changes)) return;
+		changed = true;
+		show(changes[PILOT_COOLDOWN_KEY].newValue);
+	});
+	void chrome.storage.session.get(PILOT_COOLDOWN_KEY).then((stored) => {
+		if (!changed) show(stored[PILOT_COOLDOWN_KEY]);
+	}, () => {});
+	return show;
 }
 
 async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLInputElement) {

@@ -1,5 +1,5 @@
 import { buildJevRequest, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
-import { isPilotToken, PILOT_BATCH_SIZE, PILOT_SCORE_PATH } from "../src/shared/pilot.ts";
+import { isPilotToken, PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH } from "../src/shared/pilot.ts";
 import { readCount } from "../src/shared/pilotMetrics.ts";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
@@ -134,7 +134,7 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 						method: "POST", body: String(uniqueTitles.size),
 					}));
 					const retryAfter = reserved.status === 429 && reserved.headers.get("retry-after");
-					if (retryAfter) return respond({ error: "daily_title_limit" }, 429, { "Retry-After": retryAfter });
+					if (retryAfter) return respond({ error: PILOT_DAILY_LIMIT_ERROR }, 429, { "Retry-After": retryAfter });
 					if (reserved.status !== 204) return respond({ error: "unavailable" }, 503);
 				} catch {
 					return respond({ error: "unavailable" }, 503);

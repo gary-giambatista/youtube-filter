@@ -12,7 +12,7 @@ import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
-import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_COLLECT, PILOT_HOVER_MODE_KEY,
+import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_COLLECT, PILOT_COOLDOWN_KEY, PILOT_HOVER_MODE_KEY,
 	PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
 import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
 import { createWorker } from "../worker/index.ts";
@@ -86,17 +86,22 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 		for (const popup of popupWindows) popup.close();
 	});
 	const localValues = {};
+	const changeListeners = [];
 	const storage = {
 		local: {
 			get: async () => structuredClone(localValues),
 			set: async (values) => { Object.assign(localValues, structuredClone(values)); },
 		},
-		onChanged: { addListener: () => {} },
+		onChanged: { addListener: (listener) => changeListeners.push(listener) },
 	};
 	const sessionValues = {};
 	const session = {
 		get: async () => structuredClone(sessionValues),
-		set: async (values) => { Object.assign(sessionValues, structuredClone(values)); },
+		set: async (values) => {
+			const changes = Object.fromEntries(Object.entries(values).map(([key, newValue]) => [key, { oldValue: sessionValues[key], newValue }]));
+			Object.assign(sessionValues, structuredClone(values));
+			for (const listener of changeListeners) listener(structuredClone(changes), "session");
+		},
 		remove: async (key) => { delete sessionValues[key]; },
 	};
 	const contentPort = createMessagePort();
@@ -316,14 +321,14 @@ test("disabling automatic filtering before the Worker request is sent stops a qu
 	let requests = 0;
 	const { page, popup, session } = setup(t, async () => { requests++; return new Response(null, { status: 503 }); }, 2);
 	let releaseCooldown;
-	const readSession = session.get;
-	session.get = async (key) => {
-		if (key === "pilotScoreCooldown") await new Promise((resolve) => { releaseCooldown = resolve; });
-		return readSession(key);
-	};
 	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
 	const toggle = popup.querySelector("#pilot-auto-toggle");
 	await waitFor(() => !toggle.disabled);
+	const readSession = session.get;
+	session.get = async (key) => {
+		if (key === PILOT_COOLDOWN_KEY) await new Promise((resolve) => { releaseCooldown = resolve; });
+		return readSession(key);
+	};
 	toggle.closest("details").open = true;
 	popup.querySelector("#pilot-token").value = "automatic-queued-token";
 	toggle.click();
@@ -891,8 +896,10 @@ test("rate-limited scoring keeps cached scores and skips network calls until the
 	await score(popup, token);
 	assert.match(popup.querySelector("#pilot-status").textContent, /1 cached.*Try again in \d+ seconds/);
 	assert.equal(workerCalls, 2);
-	assert.ok((await session.get()).pilotScoreCooldown > Date.now());
+	const { retryAt } = (await session.get())[PILOT_COOLDOWN_KEY];
+	assert.ok(retryAt > Date.now());
 
+	await session.set({ [PILOT_COOLDOWN_KEY]: retryAt });
 	restartBackground();
 	const reopened = openPopup();
 	await score(reopened, token);
@@ -937,6 +944,36 @@ test("rate-limited scoring keeps cached scores and skips network calls until the
 		totals: { ...metrics, workerTimeMs: workerTimeMs + 10 },
 	});
 	assert.equal(workerCalls, 3);
+});
+
+test("the pilot shows the daily reset time for automatic scoring and keeps it across popup and worker restarts", async (t) => {
+	let requests = 0;
+	const { page, popup, openPopup, restartBackground } = setup(t, async () => {
+		requests++;
+		return Response.json({ error: "daily_title_limit" }, { status: 429, headers: { "Retry-After": "900" } });
+	}, 2);
+	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
+	const banner = popup.querySelector("#pilot-daily-limit");
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	assert.equal(banner.hidden, true);
+	toggle.closest("details").open = true;
+	const token = "budget-cooldown-test-token";
+	popup.querySelector("#pilot-token").value = token;
+	toggle.click();
+	await waitFor(() => !banner.hidden);
+	assert.match(banner.textContent, /Daily scoring limit reached\. Try again after .+ \(local time\)\./);
+	assert.equal(requests, 1);
+	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
+
+	restartBackground();
+	const reopened = openPopup();
+	const reopenedBanner = reopened.querySelector("#pilot-daily-limit");
+	await waitFor(() => !reopenedBanner.hidden);
+	assert.equal(reopenedBanner.textContent, banner.textContent);
+	await score(reopened, token);
+	assert.equal(requests, 1);
+	assert.equal(reopened.querySelector("#pilot-status").textContent, "");
 });
 
 test("a scoring pause keeps cached scores and a later click resumes scoring", async (t) => {

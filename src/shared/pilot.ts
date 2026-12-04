@@ -7,6 +7,8 @@ export const PILOT_BATCH_SIZE = 16;
 export const PILOT_AUTOMATIC_BATCH_LIMIT = 4;
 export const PILOT_AUTOMATIC_TITLE_LIMIT = PILOT_BATCH_SIZE * PILOT_AUTOMATIC_BATCH_LIMIT;
 export const PILOT_TOKEN_KEY = "youfilterPilotToken";
+export const PILOT_COOLDOWN_KEY = "pilotScoreCooldown";
+export const PILOT_DAILY_LIMIT_ERROR = "daily_title_limit";
 export const PILOT_COLLECT = "youfilterPilotCollect";
 export const PILOT_SCORE = "youfilterPilotScore";
 export const PILOT_AUTO_STATE = "youfilterPilotAutoState";
@@ -57,7 +59,17 @@ export function readPilotPreviewOptions(value: unknown): PilotPreviewOptions | u
 	};
 }
 
-export type PilotResponse = { rows: PilotRow[]; cachedCount: number; retryAt?: number } | { error: "token" | "unavailable" };
+export type PilotCooldown = { retryAt: number; reason?: typeof PILOT_DAILY_LIMIT_ERROR };
+
+export function readPilotCooldown(value: unknown): PilotCooldown | undefined {
+	if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return { retryAt: value };
+	if (!value || typeof value !== "object" || !("retryAt" in value)
+		|| typeof value.retryAt !== "number" || !Number.isSafeInteger(value.retryAt) || value.retryAt <= 0) return;
+	const reason = "reason" in value && value.reason === PILOT_DAILY_LIMIT_ERROR ? value.reason : undefined;
+	return { retryAt: value.retryAt, reason };
+}
+
+export type PilotResponse = ({ rows: PilotRow[]; cachedCount: number } & Partial<PilotCooldown>) | { error: "token" | "unavailable" };
 
 export function hostedPilotOrigin(value: string | undefined) {
 	if (!value || !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/?$/i.test(value)) {
