@@ -132,7 +132,7 @@ mkdir -p output
 npm run --silent eval:review-packet -- --fresh ./candidate-titles.txt --exclude eval/titles.tsv --exclude ./prior-labels.json > output/fresh-review.html
 ```
 
-The page deduplicates titles and presents them in mixed order. It works offline and includes only titles and labeling instructions. Open it locally, choose **Keep**, **Flag**, or **Skip**, and download `youfilter-holdout.json` before closing the page. Use the same exclusions with `eval:holdout --prepare` to verify the exported sample and count planned requests before live scoring.
+The page deduplicates titles and presents them in mixed order. Open it locally, choose **Keep**, **Flag**, or **Skip**, and download `youfilter-holdout.json` whenever you want to pause. Reopen the same packet and choose **Load saved labels** to continue. The import runs offline and checks the file against the packet before applying any labels. **Go to first unlabeled title** brings you back to the remaining work. Use the same exclusions with `eval:holdout --prepare` to verify the finished export and count planned requests before live scoring.
 
 ### Get a second blind opinion
 

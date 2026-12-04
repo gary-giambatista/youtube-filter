@@ -95,6 +95,54 @@ test("the offline review exports only the reviewer's chosen labels and treats ti
 	]);
 });
 
+test("the offline packet resumes saved labels and rejects imports that could replace a draft", async (t) => {
+	const html = renderReviewPacket(["First title", "Second title", "Third title"], "holdout");
+	const { window } = new JSDOM(html, { runScripts: "outside-only" });
+	t.after(() => window.close());
+	const doc = window.document;
+	window.eval(doc.querySelectorAll("script")[1].textContent);
+	const load = doc.querySelector("#load-labels");
+	const status = doc.querySelector("#load-status");
+	const progress = doc.querySelector("#progress");
+	const label = (index, value) => doc.querySelector(`input[name="${index}"][value="${value}"]`);
+	const resume = async (items) => {
+		const input = JSON.stringify({ schema: HOLDOUT_SCHEMA, items });
+		Object.defineProperty(load, "files", {
+			configurable: true, value: [{ size: Buffer.byteLength(input), text: async () => input }],
+		});
+		load.dispatchEvent(new window.Event("change"));
+		await new Promise(setImmediate);
+	};
+
+	await resume([{ title: "First title", label: "keep" }]);
+	assert.equal(label(0, "keep").checked, true);
+	assert.equal(progress.textContent, "1 of 3 labeled");
+	assert.equal(status.textContent, "Loaded 1 saved label.");
+	let scrolled;
+	label(1, "").closest("fieldset").scrollIntoView = function () { scrolled = this; };
+	doc.querySelector("#next-title").click();
+	assert.equal(doc.activeElement, label(1, ""));
+	assert.equal(scrolled, label(1, "").closest("fieldset"));
+	label(1, "flag").click();
+
+	const third = { title: "Third title", label: "keep" };
+	await resume([third, { title: "Other packet's title", label: "flag" }]);
+	assert.match(status.textContent, /outside this review packet/);
+	await resume([third, third]);
+	assert.match(status.textContent, /duplicate labels/);
+	await resume([third, { title: "Second title", label: "keep" }]);
+	assert.match(status.textContent, /conflicts with a label on this page/);
+	assert.equal(label(1, "flag").checked, true);
+	assert.equal(label(2, "").checked, true);
+	assert.equal(progress.textContent, "2 of 3 labeled");
+
+	await resume([third]);
+	assert.equal(label(2, "keep").checked, true);
+	assert.equal(progress.textContent, "3 of 3 labeled");
+	assert.equal(doc.querySelector("#next-title").disabled, true);
+	assert.equal(doc.querySelector("#download").disabled, false);
+});
+
 test("review comparison scopes agreement to the packet and counts skipped or unassigned titles separately", async (t) => {
 	const folder = await mkdtemp(join(tmpdir(), "youfilter-compare-reviews-"));
 	t.after(() => rm(folder, { recursive: true, force: true }));

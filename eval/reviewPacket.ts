@@ -80,9 +80,13 @@ async function prepareFreshTitles(path: string, exclusionPaths: readonly string[
 
 const reviewScript = `
 const titles = JSON.parse(document.getElementById('titles').textContent);
+const titleIndexes = new Map(titles.map((title, index) => [title, index]));
 const form = document.getElementById('review');
 const download = document.getElementById('download');
 const progress = document.getElementById('progress');
+const load = document.getElementById('load-labels');
+const loadStatus = document.getElementById('load-status');
+const next = document.getElementById('next-title');
 
 for (const [index, title] of titles.entries()) {
   const row = document.createElement('fieldset');
@@ -111,10 +115,62 @@ function updateProgress() {
   const count = reviewItems().length;
   progress.textContent = count + ' of ' + titles.length + ' labeled';
   download.disabled = !count;
+  next.disabled = count === titles.length;
 }
+
+function readSavedLabels(payload) {
+  if (payload?.schema !== '${HOLDOUT_SCHEMA}' || !Array.isArray(payload.items) || !payload.items.length) {
+    throw new Error('Choose a YouFilter labels JSON file with at least one label.');
+  }
+  const imported = new Map();
+  for (const item of payload.items) {
+    const index = titleIndexes.get(item?.title);
+    if (index === undefined) throw new Error('This file contains titles outside this review packet.');
+    if ((item.label !== 'keep' && item.label !== 'flag') || imported.has(index)) {
+      throw new Error('This file contains invalid or duplicate labels.');
+    }
+    const existing = form.elements.namedItem(String(index)).value;
+    if (existing && existing !== item.label) {
+      throw new Error('The saved file conflicts with a label on this page. Download your current labels or open a fresh copy of the packet.');
+    }
+    imported.set(index, item.label);
+  }
+  return imported;
+}
+
+load.addEventListener('change', async () => {
+  const file = load.files[0];
+  if (!file) return;
+  load.disabled = true;
+  loadStatus.textContent = '';
+  try {
+    if (file.size > 4096 * (titles.length + 1)) throw new Error('The file is too large for this review packet.');
+    let payload;
+    try {
+      payload = JSON.parse(await file.text());
+    } catch {
+      throw new Error('Choose a readable YouFilter labels JSON file.');
+    }
+    const imported = readSavedLabels(payload);
+    for (const [index, label] of imported) form.elements.namedItem(String(index)).value = label;
+    updateProgress();
+    loadStatus.textContent = 'Loaded ' + imported.size + ' saved label' + (imported.size === 1 ? '.' : 's.');
+  } catch (error) {
+    loadStatus.textContent = error.message;
+  } finally {
+    load.value = '';
+    load.disabled = false;
+  }
+});
 
 form.addEventListener('change', updateProgress);
 form.addEventListener('submit', event => event.preventDefault());
+next.addEventListener('click', () => {
+  const skipped = form.querySelector('input[value=""]:checked');
+  if (!skipped) return;
+  skipped.focus({ preventScroll: true });
+  skipped.closest('fieldset').scrollIntoView({ block: 'center' });
+});
 download.addEventListener('click', () => {
   const payload = { schema: '${HOLDOUT_SCHEMA}', items: reviewItems() };
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2) + '\\n'], { type: 'application/json' }));
@@ -167,16 +223,32 @@ export function renderReviewPacket(titles: readonly string[], kind: "holdout" | 
     legend { padding: 0 .2rem; overflow-wrap: anywhere; font-weight: 600; }
     label { display: inline-flex; align-items: center; gap: .35rem; margin-right: 1rem; padding: .3rem 0; }
     button { font: inherit; padding: .45rem .75rem; }
+    .review-controls { position: sticky; top: 0; padding: .65rem 0; margin: 0 0 .75rem; background: Canvas; border-bottom: 1px solid GrayText; }
+    .review-controls p { margin: 0 0 .4rem; }
+    .review-actions, .saved-labels { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+    .saved-labels label { margin-right: 0; }
+    .saved-labels input { max-inline-size: 100%; }
+    #load-status:empty { margin: 0; }
   </style>
 </head>
 <body>
   <main>
     <h1>YouFilter title review</h1>
     <p>Label from the title alone. Flag personal ridicule, pile-ons, or alarmist hooks. Keep ordinary reporting, reviews, games, and unclear titles. Use Skip if you want to leave a title unlabeled.</p>
-    <p>Download your labels before closing this page.</p>
+    <p>Download your labels before closing this page. Reopen this packet and load your saved JSON to continue. The page reads the file locally.</p>
+    <div class="saved-labels">
+      <label for="load-labels">Load saved labels</label>
+      <input type="file" id="load-labels" accept=".json,application/json">
+    </div>
+    <p id="load-status" role="status"></p>
+    <div class="review-controls">
+      <p id="progress" role="status"></p>
+      <div class="review-actions">
+        <button type="button" id="download" disabled>Download labels JSON</button>
+        <button type="button" id="next-title">Go to first unlabeled title</button>
+      </div>
+    </div>
     <form id="review" aria-label="Titles to review" data-filename="youfilter-${kind}.json"></form>
-    <p id="progress" role="status"></p>
-    <button type="button" id="download" disabled>Download labels JSON</button>
   </main>
   ${TITLE_DATA_START}${titleData}${TITLE_DATA_END}
   <script>${reviewScript}</script>
