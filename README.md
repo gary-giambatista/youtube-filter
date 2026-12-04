@@ -65,7 +65,9 @@ For blurred cards, choose **Blur** or **Show normally** under **Hover previews o
 
 ### Test automatic negativity filtering
 
-In a pilot build, open a YouTube Home or watch page, enter the pilot token, and expand **Automatic negativity filtering**. The disclosure explains what is sent, who receives it, and how long the opt-in lasts. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. It blurs Normal-strength matches and keeps cards with unavailable scores visible.
+In a pilot build, open a YouTube Home or watch page, enter the pilot token, and expand **Automatic negativity filtering**. The disclosure explains what is sent, who receives it, and how long the opt-in lasts. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. It blurs matches and keeps cards with unavailable scores visible.
+
+Use **Match strength** to select Weak, Normal, or Strong. The default is Normal. The pilot saves the choice on the device and reapplies it to existing scores as soon as you change it. Revealed cards stay visible for the page. Choosing a strength makes no scoring requests. Each tab still needs its own opt-in.
 
 Use **Show this video** to reveal a card or **Disable in this tab** to clear automatic blur and stop queued batches from sharing titles. Requests already sent may finish. The page budget survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
 

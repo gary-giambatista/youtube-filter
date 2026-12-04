@@ -1,7 +1,8 @@
-import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_SCORE, PILOT_AUTO_STATE, PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
+import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_SCORE, PILOT_AUTO_STATE, PILOT_AUTO_STRENGTH_KEY,
+	PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotPreviewOptions, readPilotPreviewRows,
 	type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewState } from "../shared/pilot";
-import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
+import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength, type NegativityStrength } from "../shared/negativity";
 import { initializePilotHoverPreview } from "./pilotHoverPreview";
 import { initializePilotThumbnailBlur } from "./pilotThumbnailBlur";
 import { extractVideo, feedVideos, findFeed, findShorts, isRecommendationRoute, WATCH_LINKS, type Video } from "./youtube";
@@ -70,6 +71,7 @@ export function initializePilotPagePreview() {
 	let automaticBatches = 0;
 	let automaticRetryAt = 0;
 	let automaticPreview: ActivePreview | undefined;
+	let automaticStrength: NegativityStrength | undefined;
 	const automaticAttempted = new Set<string>();
 	let automaticRevision = 0;
 	let receivedAutomaticSetting = false;
@@ -257,7 +259,7 @@ export function initializePilotPagePreview() {
 	}
 
 	function canScoreAutomatically() {
-		return automaticEnabled && !automaticSuspended && !automaticInFlight && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
+		return automaticEnabled && automaticStrength !== undefined && !automaticSuspended && !automaticInFlight && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
 			&& !!activeFeed && activeRoute === location.pathname + location.search;
 	}
 
@@ -296,7 +298,7 @@ export function initializePilotPagePreview() {
 			const scored = rows.filter(({ score }) => score !== undefined);
 			if (!scored.length) return;
 			automaticPreview ??= { snapshot: { id: crypto.randomUUID(), cards: [] }, rows: [],
-				options: { strength: "normal", effect: "blur", hover: "blur" }, simulated: false, automatic: true };
+				options: { strength: readNegativityStrength(automaticStrength), effect: "blur", hover: "blur" }, simulated: false, automatic: true };
 			automaticPreview.rows = [...automaticPreview.rows, ...scored];
 			activePreview = automaticPreview;
 			renderPreview(automaticPreview);
@@ -321,6 +323,18 @@ export function initializePilotPagePreview() {
 		}
 		synchronize(findFeed(location.pathname), location.pathname + location.search);
 		restoreAutomaticPreview();
+	}
+
+	function setAutomaticStrength(value: unknown) {
+		const strength = readNegativityStrength(value);
+		if (automaticStrength === strength) return;
+		const initializing = automaticStrength === undefined;
+		automaticStrength = strength;
+		if (automaticPreview) {
+			automaticPreview.options.strength = strength;
+			if (activePreview === automaticPreview) renderPreview(automaticPreview);
+		}
+		if (initializing) scheduleAutomatic();
 	}
 
 	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
@@ -384,12 +398,19 @@ export function initializePilotPagePreview() {
 					|| message.id !== activePreview.snapshot.id || !("options" in message)) return;
 				const options = readPilotPreviewOptions(message.options);
 				if (!options) return;
+				if (activePreview.automatic) options.strength = readNegativityStrength(automaticStrength);
 				activePreview.options = options;
 				sendResponse(renderPreview(activePreview));
 			}
 		}
 	});
 	window.addEventListener("scroll", scheduleAutomatic, { passive: true, capture: true });
+	chrome.storage.onChanged.addListener((changes, area) => {
+		if (area === "local" && PILOT_AUTO_STRENGTH_KEY in changes) setAutomaticStrength(changes[PILOT_AUTO_STRENGTH_KEY].newValue);
+	});
+	void chrome.storage.local.get(PILOT_AUTO_STRENGTH_KEY).catch((): Record<string, unknown> => ({})).then((stored) => {
+		if (automaticStrength === undefined) setAutomaticStrength(stored[PILOT_AUTO_STRENGTH_KEY]);
+	});
 	void chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE }).then((enabled: unknown) => {
 		if (!receivedAutomaticSetting && enabled === true) setAutomatic(true);
 	}).catch(() => {});

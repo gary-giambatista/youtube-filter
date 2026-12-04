@@ -1,4 +1,4 @@
-import { matchesNegativity, NEGATIVITY_CONTEXT_LIMIT, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength } from "../shared/negativity";
+import { matchesNegativity, NEGATIVITY_CONTEXT_LIMIT, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength, type NegativityStrength } from "../shared/negativity";
 import { PILOT_AUTOMATIC_TITLE_LIMIT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotHoverMode, readPilotPreviewOptions,
 	readPilotPreviewRows, readPilotTitles, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState, type PilotRow } from "../shared/pilot";
@@ -34,6 +34,7 @@ async function sendPageAction(message: unknown, expectedTab?: number) {
 export function initializePilotScorePreview(section: Element, list: Element) {
 	const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 2 });
 	const preview = section.querySelector<HTMLElement>("#pilot-match-preview");
+	const strengthOptions = section.querySelector<HTMLElement>("#pilot-preview-strength");
 	const strength = section.querySelector<HTMLSelectElement>("#pilot-match-strength");
 	const effect = section.querySelector<HTMLSelectElement>("#pilot-preview-effect");
 	const hoverOptions = section.querySelector<HTMLElement>("#pilot-hover-options");
@@ -46,6 +47,8 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 	let rows: readonly PilotRow[] = [];
 	let capture: Capture | undefined;
 	let simulated = false;
+	let automatic = false;
+	let automaticStrength: NegativityStrength | undefined;
 	let flagCount = 0;
 	let activeId: string | undefined;
 	let pendingActions = 0;
@@ -55,7 +58,7 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 		return {
 			effect: effect?.value === "hide" ? "hide" : "blur",
 			hover: readPilotHoverMode(hoverMode?.value),
-			strength: readNegativityStrength(strength?.value),
+			strength: (automatic ? automaticStrength : undefined) ?? readNegativityStrength(strength?.value),
 		};
 	}
 
@@ -75,6 +78,7 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 		const options = selectedOptions();
 		const threshold = NEGATIVITY_MATCH_STRENGTHS[options.strength];
 		if (preview) preview.hidden = !rows.some(({ score }) => score);
+		if (strengthOptions) strengthOptions.hidden = automatic;
 		if (hoverOptions) hoverOptions.hidden = options.effect !== "blur";
 		if (criteria) {
 			criteria.textContent = `Flags titles with at least ${percent.format(threshold)} negativity and ordinary context below ${percent.format(NEGATIVITY_CONTEXT_LIMIT)}.`;
@@ -167,7 +171,16 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 			rows = next;
 			capture = source;
 			simulated = isSimulated;
+			automatic = false;
 			render();
+		},
+		setAutomaticStrength(next: NegativityStrength) {
+			const changed = selectedOptions().strength !== next;
+			automaticStrength = next;
+			if (automatic && changed) {
+				render();
+				if (status) status.textContent = "";
+			}
 		},
 		async restore() {
 			try {
@@ -182,13 +195,15 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 				capture = { tabId, id: state.id, titles: rows.map(({ title }) => title) };
 				activeId = state.id;
 				simulated = state.simulated;
-				if (strength) strength.value = options.strength;
+				automatic = state.automatic === true;
+				if (automatic) automaticStrength ??= options.strength;
+				else if (strength) strength.value = options.strength;
 				if (effect) effect.value = options.effect;
 				if (hoverMode) hoverMode.value = options.hover;
 				if (scoreStatus) scoreStatus.textContent = simulated ? "Showing simulated scores for this page."
 					: "Showing previously scored recommendations.";
 				render();
-				reportPreview(state.count, options.effect);
+				if (selectedOptions().strength === options.strength) reportPreview(state.count, options.effect);
 			} catch {
 				// The active tab can close before it replies.
 			}

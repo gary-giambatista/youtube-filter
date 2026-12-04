@@ -1,7 +1,7 @@
 import { BLUR_LEVELS, PREVIEW_OPTIONS, readSettings, SETTINGS_KEY, writeSettings, type Settings } from "../shared/settings";
-import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SET, PILOT_AUTO_STATE, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR,
+import { isPilotToken, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SET, PILOT_AUTO_STATE, PILOT_AUTO_STRENGTH_KEY, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR,
 	PILOT_HOVER_MODE_KEY, PILOT_SCORE, PILOT_TOKEN_KEY, readPilotCooldown, readPilotHoverMode, type PilotResponse } from "../shared/pilot";
-import { NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
+import { NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength, type NegativityStrength } from "../shared/negativity";
 import { rememberScoredTitles } from "../shared/pilotReviewStorage";
 import { initializePilotMetrics } from "./pilotMetrics";
 import { initializePilotReview } from "./pilotReview";
@@ -45,7 +45,8 @@ async function initializePilot() {
 	const showDailyLimit = watchDailyLimit(dailyLimitStatus);
 	const refreshMetrics = initializePilotMetrics(section, local ? "local" : "hosted");
 	const refreshReview = initializePilotReview(section);
-	const { showScores, restore } = initializePilotScorePreview(section, list);
+	const { showScores, restore, setAutomaticStrength } = initializePilotScorePreview(section, list);
+	void initializeAutomaticStrength(section, setAutomaticStrength);
 	const hover = section.querySelector<HTMLSelectElement>("#pilot-hover-mode");
 	if (hover) {
 		const preferences: Record<string, unknown> = await chrome.storage.local.get(PILOT_HOVER_MODE_KEY).catch(() => ({}));
@@ -154,6 +155,36 @@ function watchDailyLimit(status: HTMLElement) {
 		if (!changed) show(stored[PILOT_COOLDOWN_KEY]);
 	}, () => {});
 	return show;
+}
+
+async function initializeAutomaticStrength(section: HTMLElement, onChange: (strength: NegativityStrength) => void) {
+	const select = section.querySelector<HTMLSelectElement>("#pilot-auto-strength");
+	if (!select) return;
+	const status = document.querySelector("#save-status");
+	let saved: NegativityStrength | undefined;
+	const apply = (value: unknown) => {
+		saved = readNegativityStrength(value);
+		select.value = saved;
+		onChange(saved);
+	};
+	chrome.storage.onChanged.addListener((changes, area) => {
+		if (area === "local" && PILOT_AUTO_STRENGTH_KEY in changes) apply(changes[PILOT_AUTO_STRENGTH_KEY].newValue);
+	});
+	const stored: Record<string, unknown> = await chrome.storage.local.get(PILOT_AUTO_STRENGTH_KEY).catch(() => ({}));
+	if (saved === undefined) apply(stored[PILOT_AUTO_STRENGTH_KEY]);
+	select.disabled = false;
+	select.addEventListener("change", async () => {
+		select.disabled = true;
+		try {
+			await chrome.storage.local.set({ [PILOT_AUTO_STRENGTH_KEY]: readNegativityStrength(select.value) });
+			if (status) status.textContent = "";
+		} catch {
+			select.value = readNegativityStrength(saved);
+			if (status) status.textContent = "Could not save match strength. Try again.";
+		} finally {
+			select.disabled = false;
+		}
+	});
 }
 
 async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLInputElement) {

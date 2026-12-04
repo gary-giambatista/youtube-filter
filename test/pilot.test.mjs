@@ -12,8 +12,8 @@ import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
-import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_COLLECT, PILOT_COOLDOWN_KEY, PILOT_HOVER_MODE_KEY,
-	PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
+import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_AUTO_STRENGTH_KEY, PILOT_COLLECT, PILOT_COOLDOWN_KEY, PILOT_HOVER_MODE_KEY,
+	PILOT_PREVIEW_STATE, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
 import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
 import { createWorker } from "../worker/index.ts";
 
@@ -87,21 +87,22 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 	});
 	const localValues = {};
 	const changeListeners = [];
+	const writeStorage = (stored, values, area) => {
+		const changes = Object.fromEntries(Object.entries(values).map(([key, newValue]) => [key, { oldValue: stored[key], newValue }]));
+		Object.assign(stored, structuredClone(values));
+		for (const listener of changeListeners) listener(structuredClone(changes), area);
+	};
 	const storage = {
 		local: {
 			get: async () => structuredClone(localValues),
-			set: async (values) => { Object.assign(localValues, structuredClone(values)); },
+			set: async (values) => writeStorage(localValues, values, "local"),
 		},
 		onChanged: { addListener: (listener) => changeListeners.push(listener) },
 	};
 	const sessionValues = {};
 	const session = {
 		get: async () => structuredClone(sessionValues),
-		set: async (values) => {
-			const changes = Object.fromEntries(Object.entries(values).map(([key, newValue]) => [key, { oldValue: sessionValues[key], newValue }]));
-			Object.assign(sessionValues, structuredClone(values));
-			for (const listener of changeListeners) listener(structuredClone(changes), "session");
-		},
+		set: async (values) => writeStorage(sessionValues, values, "session"),
 		remove: async (key) => { delete sessionValues[key]; },
 	};
 	const contentPort = createMessagePort();
@@ -291,6 +292,81 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	assert.equal(blurred().length, 0);
 	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 2);
 	assert.equal((await session.get())[PILOT_METRICS_KEY].scoringClicks, 0);
+});
+
+test("a saved automatic strength updates current cards and pending batches without rescoring", async (t) => {
+	const requests = [];
+	let finishWatchBatch;
+	const { page, popup, openPopup, contentPort } = setup(t, async (_url, init) => {
+		const { items } = JSON.parse(init.body);
+		requests.push(items);
+		const watch = requests.length === 2;
+		if (watch) await new Promise(resolve => { finishWatchBatch = resolve; });
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC,
+			results: items.map(({ id }, index) => ({ id, status: "ok",
+				negativeProbability: watch ? 0.87 : [0.96, 0.90, 0.87, 0.99][index],
+				contextProbability: index === 3 ? 0.65 : 0.2,
+			})) });
+	}, 4);
+	const cards = Array.from(page.document.querySelectorAll("ytd-rich-item-renderer"));
+	cards.forEach(card => placeCard(page, card));
+	const selectStrength = async (document, value) => {
+		const select = document.querySelector("#pilot-auto-strength");
+		await waitFor(() => !select.disabled);
+		select.value = value;
+		select.dispatchEvent(new document.defaultView.Event("change"));
+		await waitFor(() => !select.disabled);
+		assert.equal((await document.defaultView.chrome.storage.local.get())[PILOT_AUTO_STRENGTH_KEY], value);
+	};
+	const blurred = () => [...page.document.querySelectorAll(".yt-pilot-preview-blur")];
+	await selectStrength(popup, "weak");
+	assert.equal(requests.length, 0);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "automatic-strength-test-token";
+	toggle.click();
+	await waitFor(() => blurred().length === 1);
+	assert.deepEqual(blurred(), [cards[0]]);
+
+	const reopened = openPopup();
+	await waitFor(() => reopened.querySelectorAll("#pilot-results li").length === 4);
+	assert.equal(reopened.querySelector("#pilot-auto-strength").value, "weak");
+	assert.equal(reopened.querySelector("#pilot-preview-strength").hidden, true);
+	await selectStrength(reopened, "normal");
+	assert.deepEqual(blurred(), cards.slice(0, 2));
+	assert.match(reopened.querySelector("#pilot-match-criteria").textContent, /89%/);
+	cards[0].querySelector("button").click();
+	await selectStrength(reopened, "strong");
+	assert.deepEqual(blurred(), cards.slice(1, 3));
+	assert.match(reopened.querySelector("#pilot-match-criteria").textContent, /86%/);
+	assert.equal(requests.length, 1);
+
+	page.history.pushState({}, "", "/watch?v=11111111111");
+	page.document.body.innerHTML = `<ytd-watch-flexy><div id="related"><yt-lockup-view-model>
+		<h3><a href="/watch?v=22222222222">Fresh watch title</a></h3>
+	</yt-lockup-view-model></div></ytd-watch-flexy>`;
+	const watchCard = page.document.querySelector("yt-lockup-view-model");
+	placeCard(page, watchCard);
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	await waitFor(() => !!finishWatchBatch);
+	const watchPopup = openPopup();
+	await waitFor(() => !watchPopup.querySelector("#pilot-auto-strength").disabled);
+	assert.equal(watchPopup.querySelector("#pilot-auto-strength").value, "strong");
+	await selectStrength(watchPopup, "weak");
+	finishWatchBatch();
+	let watchState;
+	for (let attempt = 0; attempt < 100 && !watchState; attempt++) {
+		watchState = await contentPort.send(PILOT_PREVIEW_STATE, popupSender);
+		if (!watchState) await delay(25);
+	}
+	assert.equal(watchState?.rows[0].title, "Fresh watch title");
+	const scoredWatchPopup = openPopup();
+	await waitFor(() => scoredWatchPopup.querySelectorAll("#pilot-results li").length === 1);
+	assert.deepEqual(blurred(), []);
+	await selectStrength(scoredWatchPopup, "strong");
+	assert.deepEqual(blurred(), [watchCard]);
+	assert.equal(requests.length, 2);
 });
 
 test("disabling automatic filtering discards pending scores", async (t) => {
