@@ -28,12 +28,13 @@
     a { color: var(--green); text-underline-offset: .2em; }
     a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
     code { font-size: .88em; overflow-wrap: anywhere; }
-    h1, h2, h3, p, ul, ol, dl { margin: 0; }
+    h1, h2, h3, h4, p, ul, ol, dl { margin: 0; }
     p + p, li + li { margin-top: .55rem; }
     ul, ol { padding-inline-start: 1.3rem; }
     h1, h2 { font-family: Georgia, serif; font-weight: 500; line-height: 1.08; }
     h2 { font-size: clamp(1.95rem, 4vw, 2.65rem); margin-bottom: 1.15rem; }
     h3 { font-size: 1.08rem; line-height: 1.35; }
+    h4 { font-size: 1rem; line-height: 1.35; }
     time, .eyebrow { font-size: .82rem; }
     .eyebrow { font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
     .wrap { width: min(100% - 2.5rem, 70rem); margin-inline: auto; }
@@ -60,7 +61,7 @@
     .findings dt { font-weight: 700; }
     .findings dd { margin: 0; }
     .stack { display: grid; gap: .85rem; margin: .9rem 0; }
-    .stack h3 { margin-bottom: .28rem; }
+    .stack :is(h3, h4) { margin-bottom: .28rem; }
     .flow { background: #e8f0e4; color: #174536; padding: .68rem .9rem; margin: .9rem 0 1.1rem; font-weight: 650; }
     .sample { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin: 1rem 0; }
     .sample > div { min-width: 0; padding: .75rem .85rem; background: var(--panel); border: 1px solid var(--line); }
@@ -377,28 +378,58 @@
           <li><h3>Evaluate Jev and settle the batch size</h3><p>Get an account key for the local trial, write and label the rubric, and run single-title and small-batch comparisons on the same fixtures. Choose the model, threshold, and batch size from the results.</p><p class="gate">Done when the held-out comparison meets the quality gates, or the service uses the paced single-title fallback with a documented call budget.</p></li>
           <li><h3>Wire the typed API and launch a private pilot</h3><p>Add the Worker, versioned API, browser cache, timeout policy, and request metrics. Verify contract handling for missing results, duplicate titles, <code>429</code>s, and service-worker restarts. Test an unpacked build against the hosted endpoint.</p><p class="gate">Done when real titles flow end to end, both cache hits and request counts match expectations, and a provider outage leaves the feed usable.</p></li>
           <li><h3>Refresh the extension popup</h3><p>Give Hide Shorts the main position, use YouFilter’s existing icon and colors, and support light and dark themes and native keyboard interaction. Include the recommendation scoring and review panel in developer pilot builds.</p></li>
-          <li><h3>Qualify automatic negativity filtering</h3><p>The private pilot names the data, recipients, purpose, and tab scope before testers can allow title sharing. Turning it off clears the blur and prevents queued batches from sending titles. The popup shows the local reset time when manual or automatic scoring reaches the daily limit.</p><p class="gate">Verify fresh holdout results. Request zero data retention for the TypeSafe organization that owns the scoring key, confirm Jev API coverage, and verify activation before finalizing the privacy disclosure. The <a href="README.md#data-handling-for-release-review">data-handling notes</a> describe the request.</p></li>
-          <li><h3>Prepare the Chrome Web Store update</h3><p>The 0.3.1 review ZIP verified the redesigned popup, local Shorts behavior, and v0.2 preference compatibility. Refresh the <a href="#store-review">store review materials</a> once the release candidate includes negativity filtering.</p><p class="gate">Ready for submission after negativity passes release checks, the owner confirms the store version, and the live policy, listing, and screenshots describe the packaged release.</p></li>
+          <li><h3>Qualify automatic negativity filtering</h3><p>The private pilot names the data, recipients, purpose, and tab scope before testers can allow title sharing. Turning it off clears the blur and prevents queued batches from sending titles. The popup shows the local reset time when manual or automatic scoring reaches the daily limit.</p><p class="gate">Verify fresh holdout results. Gary submitted the TypeSafe zero data retention request. Confirm Jev API coverage and activation before finalizing the privacy disclosure. See the <a href="README.md#data-handling-for-release-review">data-handling notes</a>.</p></li>
+          <li><h3>Prepare the Chrome Web Store update</h3><p>The <a href="#negativity-store-draft">negativity release draft</a> covers the listing, reviewer steps, and privacy disclosures. The 0.3.1 test ZIP verified the redesigned popup, local Shorts behavior, and v0.2 preference compatibility.</p><p class="gate">Ready for submission after negativity passes release checks, the owner confirms the store version, and the live policy, listing, and screenshots describe the packaged release.</p></li>
           <li><h3>Add custom tags and Premium</h3><p>Use the built-in negativity filter as the baseline for user-defined tags. Build the <a href="#premium">website sign-in, checkout, and extension access flow</a> when custom tags are ready.</p></li>
         </ol>
       </section>
 
       <section id="store-review" aria-labelledby="store-review-title">
         <h2 id="store-review-title">Chrome Web Store review</h2>
-        <p class="notice">The copy, screenshots, policy draft, and marketing preview below document the Shorts-only test package. Update them for the negativity release, including the hosted title-scoring disclosure and opt-in.</p>
+        <h3 id="negativity-store-draft">Negativity release draft</h3>
+        <p class="notice">This draft uses the private pilot’s per-tab opt-in and title-scoring behavior. Verify the wording against the packaged build and TypeSafe’s confirmed retention settings before submitting.</p>
         <div class="stack">
           <div>
-            <h3>Listing and reviewer copy</h3>
+            <h4>Store Listing</h4>
+            <p>Blur YouTube recommendations whose titles use hostility or alarmism. Open YouFilter.ai from the Chrome toolbar to opt in on YouTube Home or a watch page. You can reveal a blurred recommendation or turn filtering off for the tab. The separate Hide Shorts switch works on your device.</p>
+            <p>When you enable negativity filtering, YouFilter sends recommendation titles to its scoring service on Cloudflare and to TypeSafe. YouFilter uses the scores to decide which recommendations to blur. <a href="https://developer.chrome.com/docs/webstore/cws-dashboard-listing">Store listing guidance</a></p>
+          </div>
+          <div>
+            <h4>Test instructions</h4>
+            <ol>
+              <li>In a fresh Chrome profile, open YouTube Home or a watch page with recommendations. Open the YouFilter.ai popup and confirm that automatic negativity filtering starts off.</li>
+              <li>Read the title-sharing disclosure, then allow sharing for the tab. Scroll to load more recommendations. If a card is blurred, choose <strong>Show this video</strong> to reveal it.</li>
+              <li>Open YouTube in another tab and check that automatic scoring is off there. Return to the first tab and disable it. Any remaining automatic blur should clear immediately.</li>
+              <li>With negativity filtering off, toggle <strong>Hide Shorts</strong> on a page with a Shorts shelf and verify that the shelf disappears and returns.</li>
+            </ol>
+            <p>Before submission, capture the opt-in, blur, and reveal using the exact release build. Record the YouTube page used for the live check and include screenshots showing the result, since recommendations can vary between sessions. Verify reviewer access from a fresh profile and provide any credentials through the dashboard’s Test instructions field. <a href="https://developer.chrome.com/docs/webstore/publish">Chrome Web Store submission guidance</a></p>
+          </div>
+          <div>
+            <h4>Privacy dashboard and policy</h4>
+            <ul>
+              <li><strong>Single purpose.</strong> Filter recommendations shown on YouTube Home and on watch pages.</li>
+              <li><strong>Local processing.</strong> The extension checks the current YouTube page and reads recommendation cards. Chrome stores Shorts preferences and keeps temporary scoring data in the extension session.</li>
+              <li><strong>Hosted processing.</strong> With affirmative opt-in, YouFilter sends title text and temporary batch IDs over HTTPS to its Cloudflare Worker. The Worker sends deduplicated titles and scoring instructions to TypeSafe. The Worker keeps a daily usage count. Confirm the final provider retention terms before publishing policy copy.</li>
+              <li><strong>Permissions.</strong> Describe storage, YouTube access for recommendation filtering, and the exact HTTPS scoring host in the submitted manifest. Verify the ZIP contains bundled extension code and only the permissions needed by that build.</li>
+            </ul>
+            <p class="refs"><a href="https://developer.chrome.com/docs/webstore/cws-dashboard-privacy">Privacy dashboard guidance</a> <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Disclosure and data handling guidance</a></p>
+          </div>
+        </div>
+        <h3 id="shorts-store-reference">Shorts-only test package reference</h3>
+        <p class="notice">These assets document the local 0.3.1 review build. Use the negativity release draft for the first public update.</p>
+        <div class="stack">
+          <div>
+            <h4>Listing and reviewer copy</h4>
             <p><strong>Listing description.</strong> Hide Shorts in YouTube Home and in the recommendations next to the video you’re watching. Open YouFilter.ai from the Chrome toolbar to turn Hide Shorts on or off. The page updates immediately and Chrome remembers your choice. Filtering takes place in your browser. Negative video filtering is currently unavailable.</p>
             <p><strong>How to verify.</strong> Open YouTube Home or a watch page that shows recommended Shorts. In the YouFilter.ai popup, turn off Hide Shorts to reveal the Shorts, then turn it back on to hide them. Reopen the popup to check the saved choice.</p>
           </div>
           <div>
-            <h3>Listing screenshots</h3>
+            <h4>Listing screenshots</h4>
             <p>Chrome loaded the 0.3.1 review ZIP in a signed-out profile and verified that the Shorts shelf disappeared and returned immediately when the toggle changed. The 1280 × 800 PNGs pair the before and after watch-page captures with matching states from the redesigned popup. Use the enabled state first to show the result. <a href="https://www.youtube.com/watch?v=aqz-KE-bpKQ">Public watch page used for capture</a></p>
             <p class="refs"><a href="release-assets/shorts-hidden.png">Hide Shorts enabled</a> <a href="release-assets/shorts-visible.png">Hide Shorts disabled</a> <a href="https://developer.chrome.com/docs/webstore/images#screenshots">Chrome Web Store screenshot requirements</a></p>
           </div>
           <div>
-            <h3>Privacy practices copy</h3>
+            <h4>Privacy practices copy</h4>
             <ul>
               <li><strong>Single purpose.</strong> Hide Shorts in YouTube Home and watch-page recommendations.</li>
               <li><strong>Storage permission.</strong> Save and recall the Hide Shorts preference in Chrome’s local extension storage. The extension can also carry forward saved preferences from previous versions.</li>
@@ -408,12 +439,12 @@
             <p class="refs"><a href="https://developer.chrome.com/docs/webstore/cws-dashboard-privacy">Privacy practices fields</a> <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Local data handling guidance</a></p>
           </div>
           <div>
-            <h3>Release checks</h3>
-            <p>As of December 3, 2026, the public policy linked from the manifest homepage still describes server requests and a one-year response cache. Host and link the <a href="privacy-policy.html">policy draft for the Shorts-only build</a> before submission. Say which versions each policy covers so users of older installations can still find the terms for their version. The draft uses the contact already listed on the project site.</p>
-            <p>Confirm the existing Chrome Web Store item and its version in the owner’s dashboard. Use <code>npm run package:extension -- --version 0.3.1</code> for candidate review, and set the submission version based on the dashboard. The existing icon is 128 × 128. <a href="https://developer.chrome.com/docs/webstore/prepare">Packaging requirements</a> · <a href="https://developer.chrome.com/docs/webstore/cws-dashboard-listing">Listing assets</a></p>
+            <h4>Package and marketing preview</h4>
+            <p>On December 3, 2026, the public policy linked from the manifest homepage still described server requests and a one-year response cache. The <a href="privacy-policy.html">policy draft for the Shorts-only build</a> documents local filtering and uses the contact listed on the project site. Keep each published policy available for the versions it covers.</p>
+            <p>The local review ZIP was made with <code>npm run package:extension -- --version 0.3.1</code>. Confirm the Chrome Web Store item and live version in the owner’s dashboard before choosing a version for the negativity release. The existing icon is 128 × 128. <a href="https://developer.chrome.com/docs/webstore/prepare">Packaging requirements</a> · <a href="https://developer.chrome.com/docs/webstore/cws-dashboard-listing">Listing assets</a></p>
             <p>The marketing branch <code>revival/shorts-first-site</code> updates the homepage copy, shows the Shorts toggle in both states, and links to the release policy at <code>/privacy-policy/shorts</code>. The March 2025 policy remains available at its original path. <a href="https://github.com/gary-giambatista/youfilter/tree/revival/shorts-first-site">Marketing branch</a> · <a href="https://youfilter.vercel.app/">Live site</a></p>
             <p>The marketing branch uses Next.js 16.5.0 and updated Supabase and PostCSS packages. The local production build passed on Node 24 and npm reported zero known advisories. Chrome verified the homepage demo and both privacy links, plus sign-in, session refresh, and the password-recovery callback against a local Supabase fixture. <a href="https://nextjs.org/docs/app/guides/upgrading/version-16">Next.js 16 upgrade guide</a></p>
-            <p>On December 3, 2026, the protected Vercel Preview built commit <code>7266fae</code> on Node 26. Vercel selected that version from the app’s <code>&gt;=22</code> range. The hosted preview served the updated homepage and both privacy policies. Signed-out visitors reached sign-in from the protected route, and the callback reached its requested page on the same site. The old Supabase project is paused and its data can be recovered from a downloadable backup. The Shorts-only release uses a public marketing site and local preferences, so remove the starter account routes and their runtime dependency before publishing it. The public homepage still serves the earlier release. <a href="https://youfilter-oehyis3xu-garygiambatistas-projects.vercel.app/">Protected marketing preview</a> · <a href="https://supabase.com/docs/guides/local-development/restoring-downloaded-backup">Supabase backup recovery</a></p>
+            <p>On December 3, 2026, the protected Vercel Preview built commit <code>7266fae</code> on Node 26. Vercel selected that version from the app’s <code>&gt;=22</code> range. The hosted preview served the updated homepage and both privacy policies. Signed-out visitors reached sign-in from the protected route, and the callback reached its requested page on the same site. The old Supabase project is paused and its data can be recovered from a downloadable backup. The public homepage still serves the earlier release. <a href="https://youfilter-oehyis3xu-garygiambatistas-projects.vercel.app/">Protected marketing preview</a> · <a href="https://supabase.com/docs/guides/local-development/restoring-downloaded-backup">Supabase backup recovery</a></p>
             <p class="refs"><a href="https://youfilter.vercel.app/privacy-policy">Current public policy</a> <a href="https://chrome.google.com/webstore/devconsole">Chrome Web Store Developer Dashboard</a></p>
           </div>
         </div>
