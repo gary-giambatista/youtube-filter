@@ -12,14 +12,15 @@ import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
 import { AMBIGUITY_CUTOFFS, compactContextScoring, createBundledReview } from "./bundledReview.ts";
-import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeHoldoutExamples, measure, MIN_INTERVAL_MS, QUALITY_GATE, readExamples, summarize } from "./jev.ts";
+import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeBatches, makeHoldoutExamples, measure, measureBatches, MIN_INTERVAL_MS,
+	QUALITY_GATE, readExamples, summarize } from "./jev.ts";
 import { readReviewPacketTitles } from "./packetTitles.ts";
 
 const SEEDS = ["a", "b"];
 export const KEEP_CONTEXT_CUTOFF = 0.7;
 const TARGETED_ATTACK_CUTOFF = 0.9;
 const BUNDLED_CUTOFFS = { attack: TARGETED_ATTACK_CUTOFF, keep: KEEP_CONTEXT_CUTOFF, ...AMBIGUITY_CUTOFFS };
-type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled" | "compact";
+type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled" | "compact" | "feed-batches" | "paired-feed-batches";
 const flagReviews = {
 	confirm: { rubric: JEV_CONFIRMATION_RUBRIC, cutoff: 0.9, includeWeak: false, keepFlag: (score: number, cutoff: number) => score >= cutoff },
 	"keep-context": { rubric: JEV_KEEP_CONTEXT_RUBRIC, cutoff: KEEP_CONTEXT_CUTOFF, includeWeak: false, keepFlag: (score: number, cutoff: number) => score < cutoff },
@@ -147,7 +148,8 @@ export async function evaluateHoldout(
 	validateReviewRubric(flagReview, rubric);
 	const examples = makeHoldoutExamples(prepared.items);
 	const baselineMeasurement = await measure(client, examples, 1, SEEDS[0], interval, rubric);
-	const compact = flagReview === "compact";
+	const grouping = flagReview === "feed-batches" || flagReview === "paired-feed-batches" ? flagReview : "pooled";
+	const compact = flagReview === "compact" || grouping !== "pooled";
 	const measurements: (typeof baselineMeasurement)[] = [];
 	for (const seed of SEEDS) {
 		if (interval) await delay(interval);
@@ -250,9 +252,14 @@ export async function evaluateHoldout(
 			const scores = new Map(measurement.scores);
 			const attackIds = new Set(examples.filter(({ id }) => conflictsWithContext(measurement, id)).map(({ id }) => id));
 			const candidates = examples.filter(({ id }) => attackIds.has(id) || matchesNegativity(scores.get(id), contextScores.get(id), cutoff));
+			const candidateIds = new Set(candidates.map(({ id }) => id));
+			const followUpBatches = grouping === "pooled"
+				? makeBatches(candidates, PILOT_BATCH_SIZE, measurement.seed)
+				: makeBatches(examples, (grouping === "paired-feed-batches" ? 2 : 1) * PILOT_BATCH_SIZE, measurement.seed)
+					.flatMap((batch) => makeBatches(batch.filter(({ id }) => candidateIds.has(id)), PILOT_BATCH_SIZE, measurement.seed));
 			const scoring = createBundledReview(attackIds, BUNDLED_CUTOFFS, compact);
 			if (interval && candidates.length) await delay(interval);
-			const checked = await measure(client, candidates, PILOT_BATCH_SIZE, measurement.seed, interval, scoring);
+			const checked = await measureBatches(client, followUpBatches, PILOT_BATCH_SIZE, measurement.seed, interval, scoring);
 			for (const { id } of candidates) {
 				const answer = checked.scores.get(id);
 				if (answer === undefined) scores.delete(id);
@@ -273,6 +280,7 @@ export async function evaluateHoldout(
 					checkedIds: candidates.map(({ id }) => id),
 					attackIds: [...attackIds],
 					evidence: Object.fromEntries(scoring.evidence),
+					batchSizes: followUpBatches.map((batch) => batch.length),
 					requests: checked.requests,
 					inputTokens: checked.inputTokens,
 					rateLimited: checked.rateLimited,
@@ -282,6 +290,7 @@ export async function evaluateHoldout(
 		}
 		return {
 			variant: compact ? "compact" : "standard",
+			grouping,
 			cutoffs: BUNDLED_CUTOFFS,
 			passed: batched.every(({ gate }) => gate.passed),
 			batched,
@@ -310,7 +319,7 @@ function validateReviewRubric(flagReview: FlagReview, rubric: string) {
 	if ((flagReview === "context-conflicts" || flagReview === "bundled") && !isJevContextRubric(rubric)) {
 		throw new Error("This flag review requires a rubric with a separate context score.");
 	}
-	if (flagReview === "compact" && rubric !== JEV_CONTEXT_RUBRIC) {
+	if ((flagReview === "compact" || flagReview === "feed-batches" || flagReview === "paired-feed-batches") && rubric !== JEV_CONTEXT_RUBRIC) {
 		throw new Error(`The compact review uses ${JEV_CONTEXT_RUBRIC} as the single-title baseline.`);
 	}
 }
@@ -328,11 +337,13 @@ async function main() {
 			"review-context-conflicts": { type: "boolean" },
 			"review-bundled": { type: "boolean" },
 			"review-compact": { type: "boolean" },
+			"review-feed-batches": { type: "boolean" },
+			"pool-adjacent": { type: "boolean" },
 		},
 		allowPositionals: true,
 	});
 	if (!positionals.length && !(values.prepare && values.packet)) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact | --review-feed-batches [--pool-adjacent]] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
 	}
 	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
 		throw new Error(`Use one of ${[...JEV_CONTEXT_RUBRICS, JEV_EXPLICIT_FRAMING_RUBRIC].join(", ")} for --rubric.`);
@@ -343,11 +354,15 @@ async function main() {
 	const reviewAllFlags = values["review-all-flags"];
 	const reviewContextConflicts = values["review-context-conflicts"];
 	const reviewBundled = values["review-bundled"];
-	const reviewCompact = values["review-compact"];
-	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags, reviewContextConflicts, reviewBundled, reviewCompact].filter(Boolean).length > 1) {
+	const reviewFeedBatches = values["review-feed-batches"];
+	const reviewCompact = values["review-compact"] || reviewFeedBatches;
+	if (values["pool-adjacent"] && !reviewFeedBatches) throw new Error("--pool-adjacent requires --review-feed-batches.");
+	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags, reviewContextConflicts, reviewBundled,
+		values["review-compact"], reviewFeedBatches].filter(Boolean).length > 1) {
 		throw new Error("Choose one flag review option at a time.");
 	}
-	const flagReview = reviewCompact ? "compact" : reviewBundled ? "bundled" : reviewContextConflicts ? "context-conflicts"
+	const grouping = values["pool-adjacent"] ? "paired-feed-batches" : reviewFeedBatches ? "feed-batches" : "pooled";
+	const flagReview = grouping !== "pooled" ? grouping : reviewCompact ? "compact" : reviewBundled ? "bundled" : reviewContextConflicts ? "context-conflicts"
 		: reviewAllFlags ? "all-flags" : reviewBorderlineContext ? "keep-context" : (confirmBorderline ?? false);
 	validateReviewRubric(flagReview, rubric);
 	const prepared = await prepareReviews(positionals, values.exclude, values.packet);
@@ -369,6 +384,7 @@ async function main() {
 			...(reviewBundled && { maximumBundledReviewRequests: batchRequests }),
 			...(reviewCompact && {
 				reviewVariant: "compact",
+				reviewGrouping: grouping,
 				model: JEV_MODEL,
 				batchSize: PILOT_BATCH_SIZE,
 				seeds: SEEDS,

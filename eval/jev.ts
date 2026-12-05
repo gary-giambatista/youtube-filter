@@ -51,13 +51,25 @@ type BatchScoring = {
 	hasContext?: true;
 };
 
-export async function measure(client: TypeSafeClient, examples: Example[], batchSize: number, seed: string, interval = MIN_INTERVAL_MS, scoring?: JevRubricVersion | BatchScoring) {
-	const rubric = typeof scoring === "string" ? scoring : undefined;
-	const customScoring = typeof scoring === "object" ? scoring : undefined;
+export function makeBatches(examples: Example[], batchSize: number, seed: string) {
 	const ordered = examples
 		.map((example) => ({ example, order: createHash("sha256").update(`${seed}/${example.id}`).digest("hex") }))
 		.sort((a, b) => a.order.localeCompare(b.order))
 		.map(({ example }) => example);
+	const batches: Example[][] = [];
+	for (let index = 0; index < ordered.length; index += batchSize) {
+		batches.push(ordered.slice(index, index + batchSize));
+	}
+	return batches;
+}
+
+export async function measure(client: TypeSafeClient, examples: Example[], batchSize: number, seed: string, interval = MIN_INTERVAL_MS, scoring?: JevRubricVersion | BatchScoring) {
+	return measureBatches(client, makeBatches(examples, batchSize, seed), batchSize, seed, interval, scoring);
+}
+
+export async function measureBatches(client: TypeSafeClient, batches: Example[][], batchSize: number, seed: string, interval: number, scoring?: JevRubricVersion | BatchScoring) {
+	const rubric = typeof scoring === "string" ? scoring : undefined;
+	const customScoring = typeof scoring === "object" ? scoring : undefined;
 	const scores = new Map<string, number>();
 	const contextScores = isJevContextRubric(rubric) || customScoring?.hasContext ? new Map<string, number>() : undefined;
 	const latency: number[] = [];
@@ -68,10 +80,9 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 	let failed = 0;
 	let unexpectedIds = 0;
 	let waitMs = 0;
-	for (let index = 0; index < ordered.length; index += batchSize) {
+	for (const batch of batches) {
 		if (waitMs) await delay(waitMs);
 		waitMs = interval;
-		const batch = ordered.slice(index, index + batchSize);
 		const started = performance.now();
 		try {
 			const request = customScoring ? customScoring.buildRequest(batch) : buildJevRequest(batch, rubric);
@@ -120,7 +131,7 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 		contextScores,
 		batchSize,
 		seed,
-		requests: Math.ceil(ordered.length / batchSize),
+		requests: batches.length,
 		p95Ms: p95 === undefined ? null : Math.round(p95),
 		inputTokens,
 		requestsWithUsage,

@@ -371,6 +371,21 @@
             <p>Total input tokens fell 13–16% against the earlier two-pass candidate. The compact two-pass scorer used 11% more than the original scorer alone on the 68-title sample and 1.5–2.2% more on the 111-title sample. The recheck rate will affect this overhead on live feeds. Sharing rubric text across questions and cutting the follow-up down to one question for every candidate saved more tokens and missed the quality gate. Use <code>--review-compact</code> for the independent holdout and record measured input tokens alongside precision and recall.</p>
           </div>
           <div>
+            <h3 id="feed-batch-review">Measuring follow-up requests in feed order</h3>
+            <p>The compact archive benchmark gathered follow-up candidates across a full sample. We replayed the follow-ups using the same saved first-pass scores and cutoffs, first within individual 16-title batches and then within pairs of adjacent batches. Every run kept 100% precision. Following up within one batch missed an extra true flag in one 111-title order. Its rhetorical-alarm score moved from 59% with pooled candidates to 66%, just above the existing 65% keep cutoff.</p>
+            <div class="host-table">
+              <table aria-label="Quality and request counts by follow-up grouping">
+                <thead><tr><th scope="col">Follow-up grouping</th><th scope="col">Orders meeting all gates</th><th scope="col">Calls on 68 titles</th><th scope="col">Calls on 111 titles</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Across the full sample</th><td>4 of 4</td><td>6</td><td>8</td></tr>
+                  <tr><th scope="row">Within each initial batch</th><td>3 of 4</td><td>8–10</td><td>12–13</td></tr>
+                  <tr><th scope="row">Within pairs of adjacent batches</th><td>4 of 4</td><td>7–8</td><td>10–11</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Following up within each batch used 2.2–4.3% more input tokens than pooling across the whole sample. Pairing batches recovered the missed title and used 1.1–2.2% more input tokens than full pooling. The benchmark modes support both options through <code>--review-feed-batches</code> and <code>--pool-adjacent</code>. Pairing in a live feed would require waiting for a second batch. Validate the chosen grouping with independent labels and measure that wait before rollout.</p>
+          </div>
+          <div>
             <h3>Second blind review</h3>
             <p>The offline review packet generator combines cases that disagreed with the original label in one or more benchmark reports and mixes in agreement controls. It verifies the sample fingerprint before selecting cases. A second reviewer sees titles and the rubric, then downloads labels in the existing holdout format. The packet contains development cases for checking agreement. Save a separate set of titles for release validation.</p>
             <p>The first packet has 14 titles from the signed-out recommendations and public search sample. Chrome opened it locally and downloaded the chosen labels without a network request.</p>
