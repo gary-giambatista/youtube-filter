@@ -341,6 +341,21 @@
             <p>Bundling took one follow-up request per order, for six and eight requests total on the two samples. The reported input token counts were 9–15% higher than the previous two-check approach. The <code>--review-bundled</code> benchmark records this candidate. The two archive samples informed the wording and cutoff. Use independent labels on the 87-title packet to determine whether both orders meet the release gate.</p>
           </div>
           <div>
+            <h3 id="single-pass-review">Testing whether Jev needs a follow-up request</h3>
+            <p>We compared two single-pass versions on the same archives with the saved single-title baselines and fixed cutoffs. Both versions put the ambiguity questions in the original request for every title. One also included the keep and direct-attack questions. A fresh replay of the targeted two-pass version rescored every title before selecting the follow-up candidates.</p>
+            <div class="host-table">
+              <table aria-label="Jev single-pass and targeted follow-up development results">
+                <thead><tr><th scope="col">Approach</th><th scope="col">Orders meeting all gates</th><th scope="col">Requests per order on 68 / 111 titles</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">All six questions in one pass</th><td>2 of 4</td><td>5 / 7</td></tr>
+                  <tr><th scope="row">Four questions in one pass</th><td>1 of 4</td><td>5 / 7</td></tr>
+                  <tr><th scope="row">Two questions, then a targeted follow-up</th><td>4 of 4</td><td>6 / 8</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>All six questions in one pass used 2.5–2.8 times as many input tokens as the previous two-pass runs. The four-question version used 1.6–1.8 times as many. The targeted replay rechecked 10–12 titles per order, produced zero false flags, and caught eight and nine of ten reviewer flags on the 68-title sample and eight of nine in both 111-title orders. All three approaches returned complete answers. Carry the targeted follow-up forward at the current cutoffs for independent validation.</p>
+          </div>
+          <div>
             <h3>Second blind review</h3>
             <p>The offline review packet generator combines cases that disagreed with the original label in one or more benchmark reports and mixes in agreement controls. It verifies the sample fingerprint before selecting cases. A second reviewer sees titles and the rubric, then downloads labels in the existing holdout format. The packet contains development cases for checking agreement. Save a separate set of titles for release validation.</p>
             <p>The first packet has 14 titles from the signed-out recommendations and public search sample. Chrome opened it locally and downloaded the chosen labels without a network request.</p>
