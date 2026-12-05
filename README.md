@@ -131,7 +131,7 @@ Use `--review-context-conflicts` to add a direct-attack check for titles that sc
 
 Use `--review-bundled` to test the same checks in follow-up batches of up to 16 candidates. Each candidate gets the keep or direct-attack question plus two questions about teasing and alarm. A generic-tease score of at least 90% or a rhetorical-alarm score of at least 65% keeps the title visible. A missing answer also keeps it visible and fails the completeness check. With `--prepare`, `maximumBundledReviewRequests` gives the extra-call upper bound across both orders. The live report puts the scores, request counts, and gate results under `bundledReview`. Exit status `2` means this candidate failed the gate. [Development results](project-plan.html#bundled-review)
 
-The targeted follow-up is the candidate for the next independent holdout. In development, putting the follow-up questions in every initial request used more input tokens and passed fewer orders. [Single-pass comparison](project-plan.html#single-pass-review)
+Use `--review-compact` for the next independent holdout. It shortens the first-pass context and follow-up wording and asks only the direct-attack question for titles with conflicting scores. The single-title baseline and decision cutoffs are the same as in `--review-bundled`. The report gives the candidate under `bundledReview`, with `totalInputTokens` for both passes when TypeSafe reports usage for every request. [Development costs and results](project-plan.html#compact-review)
 
 ### Prepare a fresh blind review
 

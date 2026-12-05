@@ -11,13 +11,13 @@ import { isJevContextRubric, JEV_CONFIRMATION_RUBRIC, JEV_CONTEXT_RUBRIC, JEV_CO
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
-import { AMBIGUITY_CUTOFFS, createBundledReview } from "./bundledReview.ts";
+import { AMBIGUITY_CUTOFFS, compactContextScoring, createBundledReview } from "./bundledReview.ts";
 import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeHoldoutExamples, measure, MIN_INTERVAL_MS, QUALITY_GATE, readExamples, summarize } from "./jev.ts";
 
 const SEEDS = ["a", "b"];
 export const KEEP_CONTEXT_CUTOFF = 0.7;
 const TARGETED_ATTACK_CUTOFF = 0.9;
-type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled";
+type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled" | "compact";
 const flagReviews = {
 	confirm: { rubric: JEV_CONFIRMATION_RUBRIC, cutoff: 0.9, includeWeak: false, keepFlag: (score: number, cutoff: number) => score >= cutoff },
 	"keep-context": { rubric: JEV_KEEP_CONTEXT_RUBRIC, cutoff: KEEP_CONTEXT_CUTOFF, includeWeak: false, keepFlag: (score: number, cutoff: number) => score < cutoff },
@@ -118,10 +118,11 @@ export async function evaluateHoldout(
 	validateReviewRubric(flagReview, rubric);
 	const examples = makeHoldoutExamples(prepared.items);
 	const baselineMeasurement = await measure(client, examples, 1, SEEDS[0], interval, rubric);
+	const compact = flagReview === "compact";
 	const measurements: (typeof baselineMeasurement)[] = [];
 	for (const seed of SEEDS) {
 		if (interval) await delay(interval);
-		measurements.push(await measure(client, examples, PILOT_BATCH_SIZE, seed, interval, rubric));
+		measurements.push(await measure(client, examples, PILOT_BATCH_SIZE, seed, interval, compact ? compactContextScoring : rubric));
 	}
 
 	function summarizeStrength(threshold: number) {
@@ -221,7 +222,7 @@ export async function evaluateHoldout(
 			const scores = new Map(measurement.scores);
 			const attackIds = new Set(examples.filter(({ id }) => conflictsWithContext(measurement, id)).map(({ id }) => id));
 			const candidates = examples.filter(({ id }) => attackIds.has(id) || matchesNegativity(scores.get(id), contextScores.get(id), cutoff));
-			const scoring = createBundledReview(attackIds, cutoffs);
+			const scoring = createBundledReview(attackIds, cutoffs, compact);
 			if (interval && candidates.length) await delay(interval);
 			const checked = await measure(client, candidates, PILOT_BATCH_SIZE, measurement.seed, interval, scoring);
 			for (const { id } of candidates) {
@@ -237,6 +238,9 @@ export async function evaluateHoldout(
 				...summary,
 				gate: checkQualityGate(summary, normal.baseline),
 				totalRequests: measurement.requests + checked.requests,
+				totalInputTokens: measurement.requestsWithUsage === measurement.requests && checked.requestsWithUsage === checked.requests
+					? measurement.inputTokens + checked.inputTokens
+					: null,
 				review: {
 					checkedIds: candidates.map(({ id }) => id),
 					attackIds: [...attackIds],
@@ -248,7 +252,12 @@ export async function evaluateHoldout(
 				},
 			});
 		}
-		return { cutoffs: { ...cutoffs, ...AMBIGUITY_CUTOFFS }, passed: batched.every(({ gate }) => gate.passed), batched };
+		return {
+			variant: compact ? "compact" : "standard",
+			cutoffs: { ...cutoffs, ...AMBIGUITY_CUTOFFS },
+			passed: batched.every(({ gate }) => gate.passed),
+			batched,
+		};
 	}
 
 	return {
@@ -260,7 +269,7 @@ export async function evaluateHoldout(
 		...(flagReview === "keep-context" && { borderlineContextReview: await reviewBatches("keep-context") }),
 		...(flagReview === "all-flags" && { allFlagContextReview: await reviewBatches("all-flags") }),
 		...(flagReview === "context-conflicts" && { contextConflictReview: await reviewBatches("all-flags", true) }),
-		...(flagReview === "bundled" && { bundledReview: await reviewBundledBatches() }),
+		...((flagReview === "bundled" || compact) && { bundledReview: await reviewBundledBatches() }),
 		strengthComparisons: {
 			weak: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.weak),
 			strong: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.strong),
@@ -272,6 +281,9 @@ export async function evaluateHoldout(
 function validateReviewRubric(flagReview: FlagReview, rubric: string) {
 	if ((flagReview === "context-conflicts" || flagReview === "bundled") && !isJevContextRubric(rubric)) {
 		throw new Error("This flag review requires a rubric with a separate context score.");
+	}
+	if (flagReview === "compact" && rubric !== JEV_CONTEXT_RUBRIC) {
+		throw new Error(`The compact review uses ${JEV_CONTEXT_RUBRIC} as the single-title baseline.`);
 	}
 }
 
@@ -286,11 +298,12 @@ async function main() {
 			"review-all-flags": { type: "boolean" },
 			"review-context-conflicts": { type: "boolean" },
 			"review-bundled": { type: "boolean" },
+			"review-compact": { type: "boolean" },
 		},
 		allowPositionals: true,
 	});
 	if (!positionals.length) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
 	}
 	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
 		throw new Error(`Use one of ${[...JEV_CONTEXT_RUBRICS, JEV_EXPLICIT_FRAMING_RUBRIC].join(", ")} for --rubric.`);
@@ -301,11 +314,12 @@ async function main() {
 	const reviewAllFlags = values["review-all-flags"];
 	const reviewContextConflicts = values["review-context-conflicts"];
 	const reviewBundled = values["review-bundled"];
-	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags, reviewContextConflicts, reviewBundled].filter(Boolean).length > 1) {
+	const reviewCompact = values["review-compact"];
+	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags, reviewContextConflicts, reviewBundled, reviewCompact].filter(Boolean).length > 1) {
 		throw new Error("Choose one flag review option at a time.");
 	}
-	const flagReview = reviewBundled ? "bundled" : reviewContextConflicts ? "context-conflicts" : reviewAllFlags ? "all-flags"
-		: reviewBorderlineContext ? "keep-context" : (confirmBorderline ?? false);
+	const flagReview = reviewCompact ? "compact" : reviewBundled ? "bundled" : reviewContextConflicts ? "context-conflicts"
+		: reviewAllFlags ? "all-flags" : reviewBorderlineContext ? "keep-context" : (confirmBorderline ?? false);
 	validateReviewRubric(flagReview, rubric);
 	const prepared = await prepareReviews(positionals, values.exclude);
 	const { items, sample } = prepared;
@@ -322,6 +336,7 @@ async function main() {
 			...(reviewAllFlags && { maximumAllFlagReviewRequests: batchRequests }),
 			...(reviewContextConflicts && { maximumContextConflictReviewRequests: canBenchmark ? batchRequests + SEEDS.length : 0 }),
 			...(reviewBundled && { maximumBundledReviewRequests: batchRequests }),
+			...(reviewCompact && { maximumBundledReviewRequests: batchRequests, reviewVariant: "compact" }),
 		}, null, 2));
 		return;
 	}

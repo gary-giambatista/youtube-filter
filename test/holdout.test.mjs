@@ -65,12 +65,18 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	const bundledPlan = JSON.parse((await run("--prepare", "--review-bundled")).stdout);
 	assert.equal(bundledPlan.plannedRequests, 4);
 	assert.equal(bundledPlan.maximumBundledReviewRequests, 2);
+	const compactPlan = JSON.parse((await run("--prepare", "--review-compact")).stdout);
+	assert.equal(compactPlan.plannedRequests, 4);
+	assert.equal(compactPlan.maximumBundledReviewRequests, 2);
+	assert.equal(compactPlan.reviewVariant, "compact");
 	await assert.rejects(run("--prepare", "--confirm-borderline", "--review-borderline-context"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-all-flags", "--review-borderline-context"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-all-flags", "--review-context-conflicts"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-context-conflicts", "--rubric", "negativity-choice-v2"), /requires a rubric with a separate context score/);
 	await assert.rejects(run("--prepare", "--review-bundled", "--review-context-conflicts"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-bundled", "--rubric", "negativity-choice-v2"), /requires a rubric with a separate context score/);
+	await assert.rejects(run("--prepare", "--review-compact", "--review-bundled"), /Choose one flag review option/);
+	await assert.rejects(run("--prepare", "--review-compact", "--rubric", "negativity-context-v3"), /uses negativity-context-v1 as the single-title baseline/);
 
 	const tsv = join(directory, "development.tsv");
 	const json = join(directory, "old-review.json");
@@ -239,6 +245,7 @@ test("bundled review checks both ambiguity answers alongside the appropriate kee
 	};
 	const noul = (score) => ({ type: "noul", noul: score });
 	let followUps = 0;
+	let compact = false;
 	const client = new TypeSafeClient({
 		apiKey: "test-api-key",
 		baseURL: "https://api.typesafe.ai",
@@ -248,26 +255,38 @@ test("bundled review checks both ambiguity answers alongside the appropriate kee
 			const { state, questions } = JSON.parse(init.body);
 			const ids = Object.keys(state.titles).sort();
 			const answers = {};
+			let usage = { input_tokens: 12, output_tokens: 3 };
 			if (Object.hasOwn(questions, ids[0] + "_genericTease")) {
 				followUps++;
 				assert.deepEqual(ids, Object.keys(reviewed));
-				assert.equal(Object.keys(questions).length, 3 * ids.length);
+				assert.equal(Object.keys(questions).length, 3 * ids.length - (compact ? 4 : 0));
 				for (const id of ids) {
-					assert.match(questions[id].instructions, id === "t002" || id === "t006"
-						? /direct personal insult/ : /give a specific reason/);
+					const isAttack = id === "t002" || id === "t006";
+					assert.match(questions[id].instructions, isAttack ? /direct personal insult/ : /give a specific reason/);
+					if (compact) assert.match(questions[id].instructions, /Read only this quoted title\.$/);
 					const [base, tease, alarm] = reviewed[id];
+					if (compact && isAttack) {
+						assert.equal(questions[id + "_genericTease"], undefined);
+						assert.equal(questions[id + "_rhetoricalAlarm"], undefined);
+						if (id !== "t002" || followUps === 1) answers[id] = noul(base);
+						continue;
+					}
+					if (compact) assert.match(questions[id + "_genericTease"].criteria.true, /^The viewer is invited/);
 					answers[id] = noul(base);
 					answers[id + "_genericTease"] = noul(tease);
 					if (id !== "t002" || followUps === 1) answers[id + "_rhetoricalAlarm"] = noul(alarm);
 				}
+				if (compact && followUps === 2) usage = { output_tokens: 3 };
 			} else {
 				for (const id of ids) {
+					const shorterContext = compact && ids.length > 1;
+					assert.match(questions[id + "_context"].criteria.true, shorterContext ? /^A specific event/ : /^The title has/);
 					const [negativity, context] = primary[id];
 					answers[id] = noul(negativity);
 					answers[id + "_context"] = noul(context);
 				}
 			}
-			return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: 12, output_tokens: 3 } });
+			return Response.json({ model: JEV_MODEL, answers, usage });
 		},
 	});
 	const prepared = mergeReviews([{ name: "sample.json", items: [
@@ -287,6 +306,7 @@ test("bundled review checks both ambiguity answers alongside the appropriate kee
 	assert.deepEqual(first.review.attackIds, ["t002", "t006"]);
 	assert.deepEqual(first.review.evidence.t002, { base: 0.90, genericTease: 0.89, rhetoricalAlarm: 0.64 });
 	assert.equal(first.totalRequests, 2);
+	assert.equal(first.totalInputTokens, 24);
 	assert.equal(first.precision, 1);
 	assert.equal(first.recall, 1);
 	assert.equal(first.gate.passed, true);
@@ -294,6 +314,20 @@ test("bundled review checks both ambiguity answers alongside the appropriate kee
 	assert.deepEqual(second.falseNegativeIds, ["t002"]);
 	assert.equal(second.gate.checks.completeAnswers, false);
 	assert.equal(report.bundledReview.passed, false);
+
+	compact = true;
+	followUps = 0;
+	const compactReport = await evaluateHoldout(client, prepared, 0, undefined, "compact");
+	assert.equal(followUps, 2);
+	assert.equal(compactReport.bundledReview.variant, "compact");
+	const [compactFirst, compactSecond] = compactReport.bundledReview.batched;
+	assert.deepEqual(compactFirst.review.evidence.t002, { base: 0.90 });
+	assert.deepEqual(compactFirst.review.evidence.t003, { base: 0.69, genericTease: 0.89, rhetoricalAlarm: 0.65 });
+	assert.equal(compactFirst.gate.passed, true);
+	assert.equal(compactFirst.totalInputTokens, 24);
+	assert.deepEqual(compactSecond.missingIds, ["t002"]);
+	assert.equal(compactSecond.gate.checks.completeAnswers, false);
+	assert.equal(compactSecond.totalInputTokens, null);
 });
 
 test("the holdout gate uses both batch orders and excludes disputed and previously reviewed titles from Jev", async () => {

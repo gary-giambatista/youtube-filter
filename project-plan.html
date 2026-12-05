@@ -353,7 +353,22 @@
                 </tbody>
               </table>
             </div>
-            <p>All six questions in one pass used 2.5–2.8 times as many input tokens as the previous two-pass runs. The four-question version used 1.6–1.8 times as many. The targeted replay rechecked 10–12 titles per order, produced zero false flags, and caught eight and nine of ten reviewer flags on the 68-title sample and eight of nine in both 111-title orders. All three approaches returned complete answers. Carry the targeted follow-up forward at the current cutoffs for independent validation.</p>
+            <p>All six questions in one pass used 2.5–2.8 times as many input tokens as the previous two-pass runs. The four-question version used 1.6–1.8 times as many. The targeted replay rechecked 10–12 titles per order, produced zero false flags, and caught eight and nine of ten reviewer flags on the 68-title sample and eight of nine in both 111-title orders. All three approaches returned complete answers.</p>
+          </div>
+          <div>
+            <h3 id="compact-review">Reducing tokens for free filtering</h3>
+            <p>We shortened the initial context criteria, tightened the follow-up instructions and teasing criteria, and asked only the direct-attack question when high negativity and high ordinary context conflicted. Titles the first pass would flag still got the keep, teasing, and rhetorical-alarm questions. The model, cutoffs, and saved single-title comparison stayed fixed.</p>
+            <p>The compact version produced zero false flags in all four archive runs. Both orders caught nine of ten reviewer flags on the 68-title sample and eight of nine on the 111-title sample. It took one follow-up request per order, for six and eight requests on the two samples.</p>
+            <div class="host-table">
+              <table aria-label="Input tokens reported by Jev per archived batch order">
+                <thead><tr><th scope="col">Sample</th><th scope="col">Original scorer alone</th><th scope="col">Earlier follow-up included</th><th scope="col">Compact follow-up included</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">68 titles</th><td>21,983</td><td>28,555–29,130</td><td>24,408</td></tr>
+                  <tr><th scope="row">111 titles</th><td>35,510</td><td>41,471–42,629</td><td>36,056–36,280</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Total input tokens fell 13–16% against the earlier two-pass candidate. The compact two-pass scorer used 11% more than the original scorer alone on the 68-title sample and 1.5–2.2% more on the 111-title sample. The recheck rate will affect this overhead on live feeds. Sharing rubric text across questions and cutting the follow-up down to one question for every candidate saved more tokens and missed the quality gate. Use <code>--review-compact</code> for the independent holdout and record measured input tokens alongside precision and recall.</p>
           </div>
           <div>
             <h3>Second blind review</h3>

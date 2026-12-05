@@ -48,6 +48,7 @@ export function makeHoldoutExamples(items: readonly HoldoutItem[]): Example[] {
 type BatchScoring = {
 	buildRequest: (items: Example[]) => ReturnType<typeof buildJevRequest>;
 	readScore: (id: string, answers: Record<string, unknown>) => number | undefined;
+	hasContext?: true;
 };
 
 export async function measure(client: TypeSafeClient, examples: Example[], batchSize: number, seed: string, interval = MIN_INTERVAL_MS, scoring?: JevRubricVersion | BatchScoring) {
@@ -58,7 +59,7 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 		.sort((a, b) => a.order.localeCompare(b.order))
 		.map(({ example }) => example);
 	const scores = new Map<string, number>();
-	const contextScores = isJevContextRubric(rubric) ? new Map<string, number>() : undefined;
+	const contextScores = isJevContextRubric(rubric) || customScoring?.hasContext ? new Map<string, number>() : undefined;
 	const latency: number[] = [];
 	let inputTokens = 0;
 	let requestsWithUsage = 0;
