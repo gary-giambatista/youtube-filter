@@ -214,6 +214,8 @@ Overlapping pilot batches with the same token wait for active scoring before rea
 
 On December 4, 2026, Cloudflare created the counter and moved all private pilot traffic to version `18111cd5-45ce-4be8-919a-da38ab3d6b33`. The live smoke test rejected an invalid token and returned both Jev scores for all four synthetic IDs. Cloudflare confirmed the 512-title limit is configured and invocation logs and traces are disabled. Exhaustion and restart behavior were verified in the local Worker runtime.
 
+Run `npm run worker:smoke:budget` to dry-build the hosted profile and repeat the budget check on a local Cloudflare runtime with temporary SQLite storage and a stub Jev endpoint. Its 16-title test allowance covers concurrent reservations, duplicate titles, accounting for a failed Jev call, pausing, and persistence across a runtime restart. It also checks the hosted profile's logging, trace, and preview settings. The smoke test uses fixture credentials and makes zero live Jev calls.
+
 Use `npm run worker:build:hosted` to verify the configuration before deploying. Choose a rollback version that includes `PilotTitleBudget`. To recover code from a version that predates the counter, keep the class export and binding in the recovery deploy so the namespace and counter survive. [Durable Object class exports](https://developers.cloudflare.com/durable-objects/reference/durable-objects-migrations/) · [Cloudflare Worker rollbacks](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
 
 ## Data handling for release review

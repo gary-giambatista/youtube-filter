@@ -20,6 +20,7 @@
     "worker:build:hosted": "cd worker && wrangler deploy --config wrangler.jsonc --env pilot --dry-run --outdir ../output/worker-pilot",
     "worker:deploy:hosted": "cd worker && wrangler deploy --config wrangler.jsonc --env pilot --secrets-file ../.env.pilot.local",
     "worker:smoke": "node --env-file-if-exists=.env.local worker/smoke.mjs",
+    "worker:smoke:budget": "npm run worker:build:hosted && node worker/budget-smoke.mjs",
     "worker:smoke:hosted": "node --env-file-if-exists=.env.pilot.local worker/smoke.mjs --hosted",
     "worker:dev": "cd worker && wrangler dev --env=\"\" --local --ip 127.0.0.1 --port 8787 --env-file ../.env.local"
   },
