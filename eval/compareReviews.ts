@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
 import { readReviewFile } from "./holdout.ts";
-import { readReviewPacketTitles } from "./reviewPacket.ts";
+import { readReviewPacketTitles } from "./packetTitles.ts";
 
 export function compareReviews(reference: readonly HoldoutItem[], review: readonly HoldoutItem[], packetTitles?: readonly string[]) {
 	const referenceByTitle = new Map(reference.map((item) => [titleIdentity(item.title), item]));

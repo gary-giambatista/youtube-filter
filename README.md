@@ -142,7 +142,16 @@ mkdir -p output
 npm run --silent eval:review-packet -- --fresh ./candidate-titles.txt --exclude eval/titles.tsv --exclude ./prior-labels.json > output/fresh-review.html
 ```
 
-The page deduplicates titles and presents them in mixed order. Open it locally, choose **Keep**, **Flag**, or **Skip**, and download `youfilter-holdout.json` whenever you want to pause. Reopen the same packet and choose **Load saved labels** to continue. The import runs offline and checks the file against the packet before applying any labels. **Go to first unlabeled title** brings you back to the remaining work. Use the same exclusions with `eval:holdout --prepare` to verify the finished export and count planned requests before live scoring.
+The page deduplicates titles and presents them in mixed order. Open it locally, choose **Keep**, **Flag**, or **Skip**, and download `youfilter-holdout.json` whenever you want to pause. Reopen the same packet and choose **Load saved labels** to continue. The import runs offline and checks the file against the packet before applying any labels. **Go to first unlabeled title** brings you back to the remaining work.
+
+Audit the packet before review, then verify its exported labels and request plan. Use the same exclusions you passed when you built the packet.
+
+```sh
+npm run --silent eval:holdout -- --prepare --review-compact --packet output/fresh-review.html --exclude eval/titles.tsv --exclude ./prior-labels.json
+npm run --silent eval:holdout -- --prepare --review-compact --packet output/fresh-review.html --exclude eval/titles.tsv --exclude ./prior-labels.json ./youfilter-holdout.json
+```
+
+The audit records a fingerprint of the packet's title list and shows eligible titles still awaiting labels. It also shows the model, batch orders, cutoffs, and an upper bound on API requests if the full eligible packet is labeled. With an export, it plans requests using the agreed Keep and Flag labels. Live scoring uses the packet's title wording and stops if an export contains a title outside the packet. Once the preflight is ready, repeat the second command without `--prepare` to score the labels.
 
 ### Get a second blind opinion
 

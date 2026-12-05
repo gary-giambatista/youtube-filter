@@ -6,11 +6,12 @@ import { parseArgs } from "node:util";
 import { HOLDOUT_SCHEMA, titleIdentity } from "../src/shared/holdout.ts";
 import { prepareReviews, readExclusionFile } from "./holdout.ts";
 import { makeHoldoutExamples } from "./jev.ts";
+import { TITLE_DATA_END, TITLE_DATA_START } from "./packetTitles.ts";
+
+export { readReviewPacketTitles } from "./packetTitles.ts";
 
 const DISAGREEMENT_LIMIT = 16;
 const CONTROL_LIMIT_PER_LABEL = 4;
-const TITLE_DATA_START = '<script type="application/json" id="titles">';
-const TITLE_DATA_END = "</script>";
 const usage = `Usage:
   npm run --silent eval:review-packet -- --fresh <titles.txt> [--exclude <dataset> ...]
   npm run --silent eval:review-packet -- --report <benchmark.json> [--report <another.json>] [--exclude <dataset>] <labels.json> [more-labels.json ...]`;
@@ -185,25 +186,6 @@ download.addEventListener('click', () => {
 });
 updateProgress();
 `;
-
-export function readReviewPacketTitles(html: string): string[] {
-	const openingTag = html.indexOf(TITLE_DATA_START);
-	const start = openingTag + TITLE_DATA_START.length;
-	const end = html.indexOf(TITLE_DATA_END, start);
-	if (openingTag === -1 || end === -1) throw new Error("Expected a YouFilter review packet HTML file.");
-	let data: unknown;
-	try {
-		data = JSON.parse(html.slice(start, end));
-	} catch {
-		throw new Error("The review packet's title data is invalid JSON.");
-	}
-	if (!Array.isArray(data) || !data.length
-		|| !data.every((title) => typeof title === "string" && title.trim() && title.length <= 500)
-		|| new Set(data.map(titleIdentity)).size !== data.length) {
-		throw new Error("The review packet has invalid or repeated titles.");
-	}
-	return data;
-}
 
 export function renderReviewPacket(titles: readonly string[], kind: "holdout" | "second-review" = "second-review") {
 	const scriptHash = createHash("sha256").update(reviewScript).digest("base64");

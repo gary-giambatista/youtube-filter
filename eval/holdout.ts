@@ -13,10 +13,12 @@ import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from 
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
 import { AMBIGUITY_CUTOFFS, compactContextScoring, createBundledReview } from "./bundledReview.ts";
 import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeHoldoutExamples, measure, MIN_INTERVAL_MS, QUALITY_GATE, readExamples, summarize } from "./jev.ts";
+import { readReviewPacketTitles } from "./packetTitles.ts";
 
 const SEEDS = ["a", "b"];
 export const KEEP_CONTEXT_CUTOFF = 0.7;
 const TARGETED_ATTACK_CUTOFF = 0.9;
+const BUNDLED_CUTOFFS = { attack: TARGETED_ATTACK_CUTOFF, keep: KEEP_CONTEXT_CUTOFF, ...AMBIGUITY_CUTOFFS };
 type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled" | "compact";
 const flagReviews = {
 	confirm: { rubric: JEV_CONFIRMATION_RUBRIC, cutoff: 0.9, includeWeak: false, keepFlag: (score: number, cutoff: number) => score >= cutoff },
@@ -26,16 +28,30 @@ const flagReviews = {
 
 type ReviewExport = { name: string; items: HoldoutItem[] };
 type SourceLabel = { file: number; row: number; label: HoldoutLabel };
+type ReviewPacket = { name: string; titles: string[] };
 
-export function mergeReviews(reviews: readonly ReviewExport[], excludedIdentities: ReadonlySet<string> = new Set()) {
+export function mergeReviews(
+	reviews: readonly ReviewExport[],
+	excludedIdentities: ReadonlySet<string> = new Set(),
+	packet?: ReviewPacket,
+) {
+	const assignment = packet && new Map(packet.titles.map((title) => [titleIdentity(title), title]));
+	const outsideAssignment: SourceLabel[] = [];
 	const grouped = new Map<string, { title: string; labels: SourceLabel[] }>();
 	const files = reviews.map(({ name, items }, fileIndex) => {
 		const file = fileIndex + 1;
 		for (const [rowIndex, { title, label }] of items.entries()) {
 			const identity = titleIdentity(title);
-			const group = grouped.get(identity) ?? { title, labels: [] };
-			if (title < group.title) group.title = title;
-			group.labels.push({ file, row: rowIndex + 1, label });
+			const source = { file, row: rowIndex + 1, label };
+			const assignedTitle = assignment?.get(identity);
+			if (assignment && assignedTitle === undefined) {
+				outsideAssignment.push(source);
+				continue;
+			}
+			const wording = assignedTitle ?? title;
+			const group = grouped.get(identity) ?? { title: wording, labels: [] };
+			if (wording < group.title) group.title = wording;
+			group.labels.push(source);
 			grouped.set(identity, group);
 		}
 		return { file, name, submittedLabels: items.length };
@@ -62,6 +78,7 @@ export function mergeReviews(reviews: readonly ReviewExport[], excludedIdentitie
 	}
 	const flag = items.filter((item) => item.label === "flag").length;
 	const keep = items.length - flag;
+	const previouslySeen = assignment ? [...assignment.keys()].filter((identity) => excludedIdentities.has(identity)).length : 0;
 	return {
 		items,
 		sources,
@@ -73,6 +90,16 @@ export function mergeReviews(reviews: readonly ReviewExport[], excludedIdentitie
 			conflicts,
 			excluded,
 			fingerprint: createHash("sha256").update(JSON.stringify(items)).digest("hex"),
+			...(packet && {
+				packet: {
+					name: packet.name,
+					fingerprint: createHash("sha256").update(JSON.stringify(packet.titles)).digest("hex"),
+					assigned: packet.titles.length,
+					previouslySeen,
+					unlabeled: packet.titles.length - previouslySeen - items.length - conflicts.length,
+					outsideAssignment,
+				},
+			}),
 		},
 	};
 }
@@ -98,12 +125,13 @@ export async function readReviewFile(path: string) {
 	}
 }
 
-export async function prepareReviews(reviewPaths: readonly string[], exclusionPaths: readonly string[] = []) {
-	const [reviews, exclusionFiles] = await Promise.all([
+export async function prepareReviews(reviewPaths: readonly string[], exclusionPaths: readonly string[] = [], packetPath?: string) {
+	const [reviews, exclusionFiles, packet] = await Promise.all([
 		Promise.all(reviewPaths.map(readReviewFile)),
 		Promise.all(exclusionPaths.map(readExclusionFile)),
+		packetPath ? readFile(packetPath, "utf8").then((html) => ({ name: basename(packetPath), titles: readReviewPacketTitles(html) })) : undefined,
 	]);
-	const prepared = mergeReviews(reviews, new Set(exclusionFiles.flatMap(({ identities }) => identities)));
+	const prepared = mergeReviews(reviews, new Set(exclusionFiles.flatMap(({ identities }) => identities)), packet);
 	return { ...prepared, sample: { ...prepared.sample, exclusionFiles: exclusionFiles.map(({ name }) => name) } };
 }
 
@@ -114,6 +142,7 @@ export async function evaluateHoldout(
 	rubric: JevContextRubricVersion | typeof JEV_EXPLICIT_FRAMING_RUBRIC = JEV_CONTEXT_RUBRIC,
 	flagReview: FlagReview = false,
 ) {
+	if (prepared.sample.packet?.outsideAssignment.length) throw new Error("The label exports contain titles outside the supplied review packet.");
 	if (!prepared.sample.keep || !prepared.sample.flag) throw new Error("The agreed sample needs both Keep and Flag labels.");
 	validateReviewRubric(flagReview, rubric);
 	const examples = makeHoldoutExamples(prepared.items);
@@ -215,14 +244,13 @@ export async function evaluateHoldout(
 	}
 
 	async function reviewBundledBatches() {
-		const cutoffs = { attack: TARGETED_ATTACK_CUTOFF, keep: KEEP_CONTEXT_CUTOFF };
 		const batched = [];
 		for (const measurement of measurements) {
 			const contextScores = new Map(measurement.contextScores);
 			const scores = new Map(measurement.scores);
 			const attackIds = new Set(examples.filter(({ id }) => conflictsWithContext(measurement, id)).map(({ id }) => id));
 			const candidates = examples.filter(({ id }) => attackIds.has(id) || matchesNegativity(scores.get(id), contextScores.get(id), cutoff));
-			const scoring = createBundledReview(attackIds, cutoffs, compact);
+			const scoring = createBundledReview(attackIds, BUNDLED_CUTOFFS, compact);
 			if (interval && candidates.length) await delay(interval);
 			const checked = await measure(client, candidates, PILOT_BATCH_SIZE, measurement.seed, interval, scoring);
 			for (const { id } of candidates) {
@@ -254,7 +282,7 @@ export async function evaluateHoldout(
 		}
 		return {
 			variant: compact ? "compact" : "standard",
-			cutoffs: { ...cutoffs, ...AMBIGUITY_CUTOFFS },
+			cutoffs: BUNDLED_CUTOFFS,
 			passed: batched.every(({ gate }) => gate.passed),
 			batched,
 		};
@@ -292,6 +320,7 @@ async function main() {
 		options: {
 			prepare: { type: "boolean" },
 			exclude: { type: "string", multiple: true },
+			packet: { type: "string" },
 			rubric: { type: "string", default: JEV_CONTEXT_RUBRIC },
 			"confirm-borderline": { type: "boolean" },
 			"review-borderline-context": { type: "boolean" },
@@ -302,8 +331,8 @@ async function main() {
 		},
 		allowPositionals: true,
 	});
-	if (!positionals.length) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
+	if (!positionals.length && !(values.prepare && values.packet)) {
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
 	}
 	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
 		throw new Error(`Use one of ${[...JEV_CONTEXT_RUBRICS, JEV_EXPLICIT_FRAMING_RUBRIC].join(", ")} for --rubric.`);
@@ -321,11 +350,13 @@ async function main() {
 	const flagReview = reviewCompact ? "compact" : reviewBundled ? "bundled" : reviewContextConflicts ? "context-conflicts"
 		: reviewAllFlags ? "all-flags" : reviewBorderlineContext ? "keep-context" : (confirmBorderline ?? false);
 	validateReviewRubric(flagReview, rubric);
-	const prepared = await prepareReviews(positionals, values.exclude);
+	const prepared = await prepareReviews(positionals, values.exclude, values.packet);
 	const { items, sample } = prepared;
-	const canBenchmark = sample.keep > 0 && sample.flag > 0;
+	const outsideAssignment = sample.packet?.outsideAssignment.length ?? 0;
+	const canBenchmark = !outsideAssignment && sample.keep > 0 && sample.flag > 0;
 	if (values.prepare) {
 		const batchRequests = canBenchmark ? SEEDS.length * Math.ceil(items.length / PILOT_BATCH_SIZE) : 0;
+		const eligible = sample.packet ? sample.packet.assigned - sample.packet.previouslySeen : 0;
 		console.log(JSON.stringify({
 			rubric,
 			sample,
@@ -336,10 +367,22 @@ async function main() {
 			...(reviewAllFlags && { maximumAllFlagReviewRequests: batchRequests }),
 			...(reviewContextConflicts && { maximumContextConflictReviewRequests: canBenchmark ? batchRequests + SEEDS.length : 0 }),
 			...(reviewBundled && { maximumBundledReviewRequests: batchRequests }),
-			...(reviewCompact && { maximumBundledReviewRequests: batchRequests, reviewVariant: "compact" }),
+			...(reviewCompact && {
+				reviewVariant: "compact",
+				model: JEV_MODEL,
+				batchSize: PILOT_BATCH_SIZE,
+				seeds: SEEDS,
+				cutoffs: { negativity: NEGATIVITY_MATCH_STRENGTHS.normal, context: DEFAULT_CONTEXT_LIMIT, ...BUNDLED_CUTOFFS },
+				criteria: QUALITY_GATE,
+				maximumBundledReviewRequests: batchRequests,
+				...(sample.packet && {
+					maximumRequestsForFullPacket: eligible >= 2 ? eligible + 2 * SEEDS.length * Math.ceil(eligible / PILOT_BATCH_SIZE) : 0,
+				}),
+			}),
 		}, null, 2));
 		return;
 	}
+	if (outsideAssignment) throw new Error("The label exports contain titles outside the supplied review packet.");
 	if (!canBenchmark) throw new Error("After removing exclusions and conflicts, the sample needs both Keep and Flag labels.");
 	if (!process.env.TYPESAFE_API_KEY) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live holdout benchmark.");
 	const client = new TypeSafeClient({ baseURL: "https://api.typesafe.ai", retry: { maxRetries: 0 }, logLevel: "off" });

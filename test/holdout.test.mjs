@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { TypeSafeClient } from "@typesafe-ai/sdk";
-import { evaluateHoldout, mergeReviews } from "../eval/holdout.ts";
+import { evaluateHoldout, mergeReviews, prepareReviews } from "../eval/holdout.ts";
+import { renderReviewPacket } from "../eval/reviewPacket.ts";
 import { HOLDOUT_SCHEMA } from "../src/shared/holdout.ts";
 import { JEV_MODEL } from "../src/shared/jev.ts";
 
@@ -98,6 +99,60 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	assert.notEqual(fresh.sample.fingerprint, report.sample.fingerprint);
 	await assert.rejects(run(...flags), /sample needs both Keep and Flag labels/);
 	await assert.rejects(run("--prepare", "--rubric", "negativity-choice-v1"), /for --rubric/);
+});
+
+test("packet preflight scopes label exports and reports a request bound before labels exist", async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), "youfilter-holdout-packet-"));
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	const packet = join(directory, "fresh.html");
+	const corpus = join(directory, "old.tsv");
+	const first = join(directory, "partial.json");
+	const second = join(directory, "second.json");
+	const unrelated = join(directory, "unrelated.json");
+	const titles = ["A Camera Review", "A direct insult", "Older headline", "Debatable", "Unlabeled"];
+	const labels = (items) => JSON.stringify({ schema: HOLDOUT_SCHEMA, items });
+	await Promise.all([
+		writeFile(packet, renderReviewPacket(titles, "holdout")),
+		writeFile(corpus, "holdout\tkeep\tOLDER HEADLINE\n"),
+		writeFile(first, labels([
+			{ title: "a camera  review", label: "keep" },
+			{ title: "A direct insult", label: "flag" },
+			{ title: "Older headline", label: "keep" },
+			{ title: "Debatable", label: "keep" },
+		])),
+		writeFile(second, labels([{ title: "Debatable", label: "flag" }])),
+		writeFile(unrelated, labels([{ title: "Unrelated sample", label: "flag" }])),
+	]);
+	const env = { ...process.env };
+	delete env.TYPESAFE_API_KEY;
+	const run = (...args) => promisify(execFile)(process.execPath,
+		["eval/holdout.ts", "--packet", packet, "--exclude", corpus, "--review-compact", ...args], { env });
+	const audit = JSON.parse((await run("--prepare")).stdout);
+	assert.equal(audit.model, JEV_MODEL);
+	assert.deepEqual(audit.seeds, ["a", "b"]);
+	assert.equal(audit.batchSize, 16);
+	assert.deepEqual(audit.cutoffs, { negativity: 0.89, context: 0.60, attack: 0.90, keep: 0.70, genericTease: 0.90, rhetoricalAlarm: 0.65 });
+	assert.equal(audit.criteria.minimumPrecision, 0.90);
+	assert.equal(audit.canBenchmark, false);
+	assert.equal(audit.plannedRequests, 0);
+	assert.equal(audit.maximumRequestsForFullPacket, 8);
+	assert.equal(audit.sample.packet.assigned, 5);
+	assert.equal(audit.sample.packet.previouslySeen, 1);
+	assert.equal(audit.sample.packet.unlabeled, 4);
+	const ready = JSON.parse((await run("--prepare", first, second)).stdout);
+	assert.equal(ready.sample.packet.fingerprint, audit.sample.packet.fingerprint);
+	assert.equal(ready.sample.packet.unlabeled, 1);
+	assert.equal(ready.sample.conflicts.length, 1);
+	assert.equal(ready.canBenchmark, true);
+	assert.equal(ready.plannedRequests, 4);
+	assert.equal(ready.maximumBundledReviewRequests, 2);
+	const prepared = await prepareReviews([first, second], [corpus], packet);
+	assert.deepEqual(prepared.items, [{ title: "A Camera Review", label: "keep" }, { title: "A direct insult", label: "flag" }]);
+	const invalid = JSON.parse((await run("--prepare", first, second, unrelated)).stdout);
+	assert.equal(invalid.canBenchmark, false);
+	assert.equal(invalid.plannedRequests, 0);
+	assert.deepEqual(invalid.sample.packet.outsideAssignment, [{ file: 3, row: 1, label: "flag" }]);
+	await assert.rejects(run(first, second, unrelated), /titles outside the supplied review packet/);
 });
 
 test("borderline checks leave high-confidence flags alone and apply each review cutoff", async () => {
