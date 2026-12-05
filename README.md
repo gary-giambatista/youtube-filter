@@ -129,6 +129,8 @@ Use `--review-all-flags` to recheck every title that Normal flags, including tit
 
 Use `--review-context-conflicts` to add a direct-attack check for titles that scored at least 95% for negativity and at least 60% for ordinary context. A direct-attack score of at least 90% flags the title. The separate 70% keep check still applies to the original Normal flags. A missing answer from either review leaves the title visible and fails the completeness check. Use `--prepare` to see the maximum extra calls across both batch orders. The live report preserves the original comparison at the top level and gives the combined decision, scores, and request counts under `contextConflictReview`. With this option, exit status `2` means the combined decision failed the gate. [Development results](project-plan.html#context-conflict-review)
 
+Use `--review-bundled` to test the same checks in follow-up batches of up to 16 candidates. Each candidate gets the keep or direct-attack question plus two questions about teasing and alarm. A generic-tease score of at least 90% or a rhetorical-alarm score of at least 65% keeps the title visible. A missing answer also keeps it visible and fails the completeness check. With `--prepare`, `maximumBundledReviewRequests` gives the extra-call upper bound across both orders. The live report puts the scores, request counts, and gate results under `bundledReview`. Exit status `2` means this candidate failed the gate. [Development results](project-plan.html#bundled-review)
+
 ### Prepare a fresh blind review
 
 Save candidates in a UTF-8 text file with one video title per line. Pass every dataset used to tune the filter so the packet can exclude previous titles before review.

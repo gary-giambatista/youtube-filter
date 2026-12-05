@@ -62,10 +62,15 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	const conflictPlan = JSON.parse((await run("--prepare", "--review-context-conflicts")).stdout);
 	assert.equal(conflictPlan.plannedRequests, 4);
 	assert.equal(conflictPlan.maximumContextConflictReviewRequests, 4);
+	const bundledPlan = JSON.parse((await run("--prepare", "--review-bundled")).stdout);
+	assert.equal(bundledPlan.plannedRequests, 4);
+	assert.equal(bundledPlan.maximumBundledReviewRequests, 2);
 	await assert.rejects(run("--prepare", "--confirm-borderline", "--review-borderline-context"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-all-flags", "--review-borderline-context"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-all-flags", "--review-context-conflicts"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-context-conflicts", "--rubric", "negativity-choice-v2"), /requires a rubric with a separate context score/);
+	await assert.rejects(run("--prepare", "--review-bundled", "--review-context-conflicts"), /Choose one flag review option/);
+	await assert.rejects(run("--prepare", "--review-bundled", "--rubric", "negativity-choice-v2"), /requires a rubric with a separate context score/);
 
 	const tsv = join(directory, "development.tsv");
 	const json = join(directory, "old-review.json");
@@ -221,6 +226,74 @@ test("context conflict review recovers clear attacks and only rechecks the origi
 	assert.deepEqual(second.falseNegativeIds, ["t002"]);
 	assert.equal(second.gate.checks.completeAnswers, false);
 	assert.equal(report.contextConflictReview.passed, false);
+});
+
+test("bundled review checks both ambiguity answers alongside the appropriate keep or attack question", async () => {
+	const primary = {
+		t001: [0.91, 0.15], t002: [0.95, 0.60], t003: [0.91, 0.20], t004: [0.89, 0.59],
+		t005: [0.94, 0.60], t006: [0.96, 0.61], t007: [0.92, 0.14],
+	};
+	const reviewed = {
+		t001: [0.69, 0.90, 0.64], t002: [0.90, 0.89, 0.64], t003: [0.69, 0.89, 0.65],
+		t004: [0.69, 0.89, 0.64], t006: [0.89, 0.01, 0.01], t007: [0.70, 0.01, 0.01],
+	};
+	const noul = (score) => ({ type: "noul", noul: score });
+	let followUps = 0;
+	const client = new TypeSafeClient({
+		apiKey: "test-api-key",
+		baseURL: "https://api.typesafe.ai",
+		compression: false,
+		logLevel: "off",
+		fetch: async (_input, init) => {
+			const { state, questions } = JSON.parse(init.body);
+			const ids = Object.keys(state.titles).sort();
+			const answers = {};
+			if (Object.hasOwn(questions, ids[0] + "_genericTease")) {
+				followUps++;
+				assert.deepEqual(ids, Object.keys(reviewed));
+				assert.equal(Object.keys(questions).length, 3 * ids.length);
+				for (const id of ids) {
+					assert.match(questions[id].instructions, id === "t002" || id === "t006"
+						? /direct personal insult/ : /give a specific reason/);
+					const [base, tease, alarm] = reviewed[id];
+					answers[id] = noul(base);
+					answers[id + "_genericTease"] = noul(tease);
+					if (id !== "t002" || followUps === 1) answers[id + "_rhetoricalAlarm"] = noul(alarm);
+				}
+			} else {
+				for (const id of ids) {
+					const [negativity, context] = primary[id];
+					answers[id] = noul(negativity);
+					answers[id + "_context"] = noul(context);
+				}
+			}
+			return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: 12, output_tokens: 3 } });
+		},
+	});
+	const prepared = mergeReviews([{ name: "sample.json", items: [
+		{ title: "A generic tease", label: "keep" },
+		{ title: "B insulting headline", label: "flag" },
+		{ title: "C rhetorical alarm", label: "keep" },
+		{ title: "D direct attack", label: "flag" },
+		{ title: "E charged product review", label: "keep" },
+		{ title: "F strongly worded report", label: "keep" },
+		{ title: "G practical guide", label: "keep" },
+	] }]);
+	const report = await evaluateHoldout(client, prepared, 0, undefined, "bundled");
+	assert.equal(followUps, 2);
+	assert.deepEqual(report.batched.map(({ falsePositiveIds }) => falsePositiveIds),
+		[["t001", "t003", "t007"], ["t001", "t003", "t007"]]);
+	const [first, second] = report.bundledReview.batched;
+	assert.deepEqual(first.review.attackIds, ["t002", "t006"]);
+	assert.deepEqual(first.review.evidence.t002, { base: 0.90, genericTease: 0.89, rhetoricalAlarm: 0.64 });
+	assert.equal(first.totalRequests, 2);
+	assert.equal(first.precision, 1);
+	assert.equal(first.recall, 1);
+	assert.equal(first.gate.passed, true);
+	assert.deepEqual(second.missingIds, ["t002"]);
+	assert.deepEqual(second.falseNegativeIds, ["t002"]);
+	assert.equal(second.gate.checks.completeAnswers, false);
+	assert.equal(report.bundledReview.passed, false);
 });
 
 test("the holdout gate uses both batch orders and excludes disputed and previously reviewed titles from Jev", async () => {

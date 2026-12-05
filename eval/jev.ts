@@ -45,7 +45,14 @@ export function makeHoldoutExamples(items: readonly HoldoutItem[]): Example[] {
 	}));
 }
 
-export async function measure(client: TypeSafeClient, examples: Example[], batchSize: number, seed: string, interval = MIN_INTERVAL_MS, rubric?: JevRubricVersion) {
+type BatchScoring = {
+	buildRequest: (items: Example[]) => ReturnType<typeof buildJevRequest>;
+	readScore: (id: string, answers: Record<string, unknown>) => number | undefined;
+};
+
+export async function measure(client: TypeSafeClient, examples: Example[], batchSize: number, seed: string, interval = MIN_INTERVAL_MS, scoring?: JevRubricVersion | BatchScoring) {
+	const rubric = typeof scoring === "string" ? scoring : undefined;
+	const customScoring = typeof scoring === "object" ? scoring : undefined;
 	const ordered = examples
 		.map((example) => ({ example, order: createHash("sha256").update(`${seed}/${example.id}`).digest("hex") }))
 		.sort((a, b) => a.order.localeCompare(b.order))
@@ -66,7 +73,7 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 		const batch = ordered.slice(index, index + batchSize);
 		const started = performance.now();
 		try {
-			const request = buildJevRequest(batch, rubric);
+			const request = customScoring ? customScoring.buildRequest(batch) : buildJevRequest(batch, rubric);
 			const response = await client.systemOne(request);
 			if (response.model !== MODEL) throw new Error(`Unexpected model ID returned for pinned benchmark`);
 			latency.push(performance.now() - started);
@@ -79,7 +86,8 @@ export async function measure(client: TypeSafeClient, examples: Example[], batch
 				if (!Object.hasOwn(request.questions, id)) unexpectedIds++;
 			}
 			for (const { id } of batch) {
-				const probability = readJevProbability(response.answers[id], rubric);
+				const probability = customScoring ? customScoring.readScore(id, response.answers)
+					: readJevProbability(response.answers[id], rubric);
 				if (probability === undefined) continue;
 				if (contextScores) {
 					const context = readJevProbability(response.answers[id + JEV_CONTEXT_SUFFIX]);
