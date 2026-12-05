@@ -2,10 +2,11 @@ export const JEV_MODEL = "jev-1.14.0";
 export const JEV_CONTEXT_RUBRICS = ["negativity-context-v1", "negativity-context-v2", "negativity-context-v3"] as const;
 export const JEV_CONFIRMATION_RUBRIC = "negativity-confirm-v1";
 export const JEV_KEEP_CONTEXT_RUBRIC = "negativity-keep-context-v1";
+export const JEV_KEEP_EVIDENCE_RUBRIC = "negativity-keep-context-v2";
 export const JEV_EXPLICIT_FRAMING_RUBRIC = "negativity-choice-v2";
 export const JEV_RUBRICS = [
 	"negativity-v1", "negativity-v2", "negativity-choice-v1", JEV_EXPLICIT_FRAMING_RUBRIC,
-	...JEV_CONTEXT_RUBRICS, JEV_CONFIRMATION_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC,
+	...JEV_CONTEXT_RUBRICS, JEV_CONFIRMATION_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC, JEV_KEEP_EVIDENCE_RUBRIC,
 ] as const;
 export type JevContextRubricVersion = typeof JEV_CONTEXT_RUBRICS[number];
 export type JevRubricVersion = typeof JEV_RUBRICS[number];
@@ -51,6 +52,13 @@ const rubrics = {
 		criteria: {
 			true: "A concrete report, practical guide, sports update, or clearly playful or speculative reaction is evident from the title itself. Charged words are incidental, such as an urgency tagline in a guide or a jab at unnamed critics in an actual sports update. A colloquial expression of frustration without a person being attacked or a concrete claim of catastrophe can be playful.",
 			false: "Do not guess at a benign purpose. A direct insult or invitation to humiliate someone, even a short one without a name, is not a playful aside. A headline that presents imminent calamity as fact to frighten the reader does not qualify. When the ordinary reading is uncertain, answer no.",
+		},
+	},
+	"negativity-keep-context-v2": {
+		question: "give a specific reason to keep the recommendation visible despite its charged words",
+		criteria: {
+			true: "The title's main offer is concrete reporting, practical advice, an analysis of a work, sports coverage, or recognizable entertainment. Also answer yes for a clearly tentative personal prediction, or an invitation to share a relatable joke when no person or group is singled out for mockery. Strong words about a product, fictional events, or a sporting result can be incidental to that ordinary purpose.",
+			false: "The main hook is an insult aimed at a person or group, humiliation, or imminent catastrophe presented as fact. Direct references such as ‘you’ or ‘this guy’ can identify a target without a name. A leading quoted insult can still ridicule someone. Answer no when the title gives no specific reason to keep it visible.",
 		},
 	},
 } satisfies Record<NoulRubricVersion, NoulRubric>;

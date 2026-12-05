@@ -125,6 +125,8 @@ Use `--confirm-borderline` to test a second Jev pass on titles Normal would flag
 
 Use `--review-borderline-context` to test the same candidates for a clear reason to keep them visible. It withdraws a flag when the context score is at least 70% or the answer is missing. The cutoff came from development replay and stayed fixed for the 68-title test in the [project plan](project-plan.html). The report stores the revised results, case scores, and added requests under `borderlineContextReview`. With `--prepare`, see `maximumContextReviewRequests` for the extra-call upper bound.
 
+Use `--review-all-flags` to recheck every title that Normal flags, including titles that also qualify at Weak. The revised question looks for a specific reason to keep each title visible. At a keep score of 70% or above, the title stays visible. Missing answers also leave the title visible and fail the completeness check. `allFlagContextReview` reports the revised results and request count. Use this option for benchmarking. The [development replay](project-plan.html#all-flag-review) used the recorded first-pass flags and checked both batch orders.
+
 ### Prepare a fresh blind review
 
 Save candidates in a UTF-8 text file with one video title per line. Pass every dataset used to tune the filter so the packet can exclude previous titles before review.

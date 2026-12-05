@@ -57,7 +57,10 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	assert.equal(confirmationPlan.maximumConfirmationRequests, 2);
 	const contextReviewPlan = JSON.parse((await run("--prepare", "--review-borderline-context")).stdout);
 	assert.equal(contextReviewPlan.maximumContextReviewRequests, 2);
-	await assert.rejects(run("--prepare", "--confirm-borderline", "--review-borderline-context"), /Choose one borderline review option/);
+	const allFlagPlan = JSON.parse((await run("--prepare", "--review-all-flags")).stdout);
+	assert.equal(allFlagPlan.maximumAllFlagReviewRequests, 2);
+	await assert.rejects(run("--prepare", "--confirm-borderline", "--review-borderline-context"), /Choose one flag review option/);
+	await assert.rejects(run("--prepare", "--review-all-flags", "--review-borderline-context"), /Choose one flag review option/);
 
 	const tsv = join(directory, "development.tsv");
 	const json = join(directory, "old-review.json");
@@ -97,12 +100,14 @@ test("borderline checks leave high-confidence flags alone and apply each review 
 			const { state, questions } = JSON.parse(init.body);
 			const titles = Object.entries(state.titles);
 			const confirming = Object.values(questions).every(({ instructions }) => instructions.includes("clearly use a targeted"));
-			const reviewing = Object.values(questions).every(({ instructions }) => instructions.includes("clearly offer a factual"));
+			const allFlags = Object.values(questions).every(({ instructions }) => instructions.includes("give a specific reason"));
+			const reviewing = allFlags || Object.values(questions).every(({ instructions }) => instructions.includes("clearly offer a factual"));
 			const answers = {};
 			if (confirming || reviewing) {
-				assert.deepEqual(titles.map(([id]) => id).sort(), ["t002", "t004"]);
-				assert.equal(Object.keys(questions).length, 2);
+				assert.deepEqual(titles.map(([id]) => id).sort(), allFlags ? ["t002", "t003", "t004"] : ["t002", "t004"]);
+				assert.equal(Object.keys(questions).length, allFlags ? 3 : 2);
 				answers.t002 = { type: "noul", noul: reviewing ? 0.7 : 0.89 };
+				if (allFlags) answers.t003 = { type: "noul", noul: 0.1 };
 				if (reviewing || calls.at(-1) !== "confirmation") answers.t004 = { type: "noul", noul: reviewing ? 0.69 : 0.9 };
 			} else {
 				for (const [id, title] of titles) {
@@ -111,7 +116,7 @@ test("borderline checks leave high-confidence flags alone and apply each review 
 					answers[id + "_context"] = { type: "noul", noul: context };
 				}
 			}
-			calls.push(confirming ? "confirmation" : reviewing ? "context review" : titles.length);
+			calls.push(allFlags ? "all flags" : confirming ? "confirmation" : reviewing ? "context review" : titles.length);
 			return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: 12, output_tokens: 3 } });
 		},
 	});
@@ -140,6 +145,16 @@ test("borderline checks leave high-confidence flags alone and apply each review 
 		assert.equal(batch.truePositive, 2);
 		assert.equal(batch.contextReview.requests, 1);
 		assert.deepEqual(batch.contextReview.scores, { t002: 0.7, t004: 0.69 });
+	}
+
+	calls.length = 0;
+	const allFlags = await evaluateHoldout(client, mergeReviews([{ name: "sample.json", items }]), 0, undefined, "all-flags");
+	assert.deepEqual(calls, [1, 1, 1, 1, 1, 5, 5, "all flags", "all flags"]);
+	assert.equal(allFlags.allFlagContextReview.passed, true);
+	for (const batch of allFlags.allFlagContextReview.batched) {
+		assert.deepEqual(batch.contextReview.checkedIds, ["t002", "t003", "t004"]);
+		assert.equal(batch.truePositive, 2);
+		assert.deepEqual(batch.falsePositiveIds, []);
 	}
 });
 
