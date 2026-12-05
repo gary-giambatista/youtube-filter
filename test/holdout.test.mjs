@@ -59,8 +59,13 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	assert.equal(contextReviewPlan.maximumContextReviewRequests, 2);
 	const allFlagPlan = JSON.parse((await run("--prepare", "--review-all-flags")).stdout);
 	assert.equal(allFlagPlan.maximumAllFlagReviewRequests, 2);
+	const conflictPlan = JSON.parse((await run("--prepare", "--review-context-conflicts")).stdout);
+	assert.equal(conflictPlan.plannedRequests, 4);
+	assert.equal(conflictPlan.maximumContextConflictReviewRequests, 4);
 	await assert.rejects(run("--prepare", "--confirm-borderline", "--review-borderline-context"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-all-flags", "--review-borderline-context"), /Choose one flag review option/);
+	await assert.rejects(run("--prepare", "--review-all-flags", "--review-context-conflicts"), /Choose one flag review option/);
+	await assert.rejects(run("--prepare", "--review-context-conflicts", "--rubric", "negativity-choice-v2"), /requires a rubric with a separate context score/);
 
 	const tsv = join(directory, "development.tsv");
 	const json = join(directory, "old-review.json");
@@ -156,6 +161,66 @@ test("borderline checks leave high-confidence flags alone and apply each review 
 		assert.equal(batch.truePositive, 2);
 		assert.deepEqual(batch.falsePositiveIds, []);
 	}
+});
+
+test("context conflict review recovers clear attacks and only rechecks the original flags for keep evidence", async () => {
+	const primaryScores = {
+		t001: [0.90, 0.15],
+		t002: [0.95, 0.60],
+		t003: [0.97, 0.80],
+		t004: [0.89, 0.59],
+		t005: [0.94, 0.62],
+	};
+	const noul = (score) => ({ type: "noul", noul: score });
+	let attackCalls = 0;
+	const client = new TypeSafeClient({
+		apiKey: "test-api-key",
+		baseURL: "https://api.typesafe.ai",
+		compression: false,
+		logLevel: "off",
+		fetch: async (_input, init) => {
+			const { state, questions } = JSON.parse(init.body);
+			const ids = Object.keys(state.titles).sort();
+			const instructions = questions[ids[0]].instructions;
+			let answers = {};
+			if (instructions.includes("direct personal insult")) {
+				assert.deepEqual(ids, ["t002", "t003"]);
+				answers.t003 = noul(0.89);
+				if (++attackCalls === 1) answers.t002 = noul(0.90);
+			} else if (instructions.includes("give a specific reason")) {
+				assert.deepEqual(ids, ["t001", "t004"]);
+				answers = { t001: noul(0.70), t004: noul(0.69) };
+			} else {
+				for (const id of ids) {
+					const [negativity, context] = primaryScores[id];
+					answers[id] = noul(negativity);
+					answers[id + "_context"] = noul(context);
+				}
+			}
+			return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: 12, output_tokens: 3 } });
+		},
+	});
+	const prepared = mergeReviews([{ name: "sample.json", items: [
+		{ title: "A practical guide", label: "keep" },
+		{ title: "B insulting headline", label: "flag" },
+		{ title: "C strongly worded report", label: "keep" },
+		{ title: "D direct attack", label: "flag" },
+		{ title: "E charged product review", label: "keep" },
+	] }]);
+	const report = await evaluateHoldout(client, prepared, 0, undefined, "context-conflicts");
+	assert.deepEqual(report.batched.map(({ falsePositiveIds, falseNegativeIds }) =>
+		[falsePositiveIds, falseNegativeIds]), [[["t001"], ["t002"]], [["t001"], ["t002"]]]);
+	const [first, second] = report.contextConflictReview.batched;
+	assert.equal(first.truePositive, 2);
+	assert.equal(first.gate.passed, true);
+	assert.equal(first.totalRequests, 3);
+	assert.deepEqual(first.falsePositiveIds, []);
+	assert.deepEqual(first.attackReview.checkedIds, ["t002", "t003"]);
+	assert.deepEqual(first.contextReview.checkedIds, ["t001", "t004"]);
+	assert.deepEqual(second.missingIds, ["t002"]);
+	assert.deepEqual(second.falseNegativeIds, ["t002"]);
+	assert.equal(second.gate.checks.completeAnswers, false);
+	assert.equal(report.contextConflictReview.passed, false);
 });
 
 test("the holdout gate uses both batch orders and excludes disputed and previously reviewed titles from Jev", async () => {

@@ -3,10 +3,12 @@ export const JEV_CONTEXT_RUBRICS = ["negativity-context-v1", "negativity-context
 export const JEV_CONFIRMATION_RUBRIC = "negativity-confirm-v1";
 export const JEV_KEEP_CONTEXT_RUBRIC = "negativity-keep-context-v1";
 export const JEV_KEEP_EVIDENCE_RUBRIC = "negativity-keep-context-v2";
+export const JEV_TARGETED_ATTACK_RUBRIC = "negativity-targeted-attack-v1";
 export const JEV_EXPLICIT_FRAMING_RUBRIC = "negativity-choice-v2";
 export const JEV_RUBRICS = [
 	"negativity-v1", "negativity-v2", "negativity-choice-v1", JEV_EXPLICIT_FRAMING_RUBRIC,
 	...JEV_CONTEXT_RUBRICS, JEV_CONFIRMATION_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC, JEV_KEEP_EVIDENCE_RUBRIC,
+	JEV_TARGETED_ATTACK_RUBRIC,
 ] as const;
 export type JevContextRubricVersion = typeof JEV_CONTEXT_RUBRICS[number];
 export type JevRubricVersion = typeof JEV_RUBRICS[number];
@@ -59,6 +61,13 @@ const rubrics = {
 		criteria: {
 			true: "The title's main offer is concrete reporting, practical advice, an analysis of a work, sports coverage, or recognizable entertainment. Also answer yes for a clearly tentative personal prediction, or an invitation to share a relatable joke when no person or group is singled out for mockery. Strong words about a product, fictional events, or a sporting result can be incidental to that ordinary purpose.",
 			false: "The main hook is an insult aimed at a person or group, humiliation, or imminent catastrophe presented as fact. Direct references such as ‘you’ or ‘this guy’ can identify a target without a name. A leading quoted insult can still ridicule someone. Answer no when the title gives no specific reason to keep it visible.",
+		},
+	},
+	"negativity-targeted-attack-v1": {
+		question: "use a direct personal insult or the humiliation of a real person or group as the main reason to click",
+		criteria: {
+			true: "The title uses a clear insult against a real person or group as the hook, or asks the viewer to enjoy their humiliation. A quoted insult qualifies when it leads the headline as mockery. A real event or news subject can appear alongside the attack. Look for direct demeaning language or a vivid promise of watching someone get humiliated.",
+			false: "The title centers on a result, how-to, an argument described as news, substantive criticism, entertainment, or a product. Sports wins, trash talk within a game, ordinary criticism of a decision, reporting that an insult occurred, and generic teasing without a real target do not establish personal ridicule as the reason to click.",
 		},
 	},
 } satisfies Record<NoulRubricVersion, NoulRubric>;

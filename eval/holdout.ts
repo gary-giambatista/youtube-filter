@@ -6,7 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { isJevContextRubric, JEV_CONFIRMATION_RUBRIC, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_RUBRICS,
-	JEV_EXPLICIT_FRAMING_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC, JEV_KEEP_EVIDENCE_RUBRIC, JEV_MODEL, type JevContextRubricVersion } from "../src/shared/jev.ts";
+	JEV_EXPLICIT_FRAMING_RUBRIC, JEV_KEEP_CONTEXT_RUBRIC, JEV_KEEP_EVIDENCE_RUBRIC, JEV_MODEL,
+	JEV_TARGETED_ATTACK_RUBRIC, type JevContextRubricVersion, type JevRubricVersion } from "../src/shared/jev.ts";
 import { PILOT_BATCH_SIZE } from "../src/shared/pilot.ts";
 import { readHoldout, titleIdentity, type HoldoutItem, type HoldoutLabel } from "../src/shared/holdout.ts";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/negativity.ts";
@@ -14,6 +15,7 @@ import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeHoldoutExamples, measure, 
 
 const SEEDS = ["a", "b"];
 export const KEEP_CONTEXT_CUTOFF = 0.7;
+const TARGETED_ATTACK_CUTOFF = 0.9;
 const flagReviews = {
 	confirm: { rubric: JEV_CONFIRMATION_RUBRIC, cutoff: 0.9, includeWeak: false, keepFlag: (score: number, cutoff: number) => score >= cutoff },
 	"keep-context": { rubric: JEV_KEEP_CONTEXT_RUBRIC, cutoff: KEEP_CONTEXT_CUTOFF, includeWeak: false, keepFlag: (score: number, cutoff: number) => score < cutoff },
@@ -108,9 +110,12 @@ export async function evaluateHoldout(
 	prepared: ReturnType<typeof mergeReviews>,
 	interval = MIN_INTERVAL_MS,
 	rubric: JevContextRubricVersion | typeof JEV_EXPLICIT_FRAMING_RUBRIC = JEV_CONTEXT_RUBRIC,
-	flagReview: boolean | "keep-context" | "all-flags" = false,
+	flagReview: boolean | "keep-context" | "all-flags" | "context-conflicts" = false,
 ) {
 	if (!prepared.sample.keep || !prepared.sample.flag) throw new Error("The agreed sample needs both Keep and Flag labels.");
+	if (flagReview === "context-conflicts" && !isJevContextRubric(rubric)) {
+		throw new Error("The context conflict review requires a rubric with a separate context score.");
+	}
 	const examples = makeHoldoutExamples(prepared.items);
 	const baselineMeasurement = await measure(client, examples, 1, SEEDS[0], interval, rubric);
 	const measurements: (typeof baselineMeasurement)[] = [];
@@ -134,42 +139,76 @@ export async function evaluateHoldout(
 	}
 
 	const normal = summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.normal);
-	async function reviewBatches(method: keyof typeof flagReviews) {
-		const review = flagReviews[method];
-		const batched = [];
-		const { normal: cutoff, weak } = NEGATIVITY_MATCH_STRENGTHS;
-		for (const measurement of measurements) {
-			const candidates = examples.filter(({ id }) => {
-				const score = measurement.scores.get(id);
-				return score !== undefined && (review.includeWeak || score < weak)
-					&& (measurement.contextScores ? matchesNegativity(score, measurement.contextScores.get(id), cutoff) : score >= cutoff);
-			});
-			if (interval && candidates.length) await delay(interval);
-			const checked = await measure(client, candidates, PILOT_BATCH_SIZE, measurement.seed, interval, review.rubric);
-			const scores = new Map(measurement.scores);
-			for (const { id } of candidates) {
-				const reviewScore = checked.scores.get(id);
-				if (reviewScore === undefined) scores.delete(id);
-				else if (!review.keepFlag(reviewScore, review.cutoff)) scores.set(id, 0);
-			}
-			const summary = summarize(examples, {
-				...measurement, scores, unexpectedIds: measurement.unexpectedIds + checked.unexpectedIds,
-			}, cutoff, baselineMeasurement);
-			const details = {
+	async function checkCandidates(candidates: typeof examples, seed: string, reviewRubric: JevRubricVersion) {
+		if (interval && candidates.length) await delay(interval);
+		const checked = await measure(client, candidates, PILOT_BATCH_SIZE, seed, interval, reviewRubric);
+		return {
+			checked,
+			details: {
 				checkedIds: candidates.map(({ id }) => id),
 				scores: Object.fromEntries(checked.scores),
 				requests: checked.requests,
 				inputTokens: checked.inputTokens,
 				rateLimited: checked.rateLimited,
 				failed: checked.failed,
-			};
+			},
+		};
+	}
+
+	async function reviewBatches(method: keyof typeof flagReviews, recoverConflicts = false) {
+		const review = flagReviews[method];
+		const batched = [];
+		const { normal: cutoff, weak } = NEGATIVITY_MATCH_STRENGTHS;
+		for (const measurement of measurements) {
+			const contextScores = measurement.contextScores && new Map(measurement.contextScores);
+			const scores = new Map(measurement.scores);
+			const conflicts = recoverConflicts && contextScores ? examples.filter(({ id }) => {
+				const score = measurement.scores.get(id);
+				const context = contextScores.get(id);
+				return score !== undefined && score >= weak && context !== undefined && context >= DEFAULT_CONTEXT_LIMIT;
+			}) : [];
+			const attackReview = recoverConflicts
+				? await checkCandidates(conflicts, measurement.seed, JEV_TARGETED_ATTACK_RUBRIC)
+				: undefined;
+			if (attackReview && contextScores) {
+				for (const { id } of conflicts) {
+					const evidence = attackReview.checked.scores.get(id);
+					if (evidence === undefined) scores.delete(id);
+					else if (evidence >= TARGETED_ATTACK_CUTOFF) contextScores.set(id, 0);
+				}
+			}
+			const candidates = examples.filter(({ id }) => {
+				const score = measurement.scores.get(id);
+				return score !== undefined && (review.includeWeak || score < weak)
+					&& (measurement.contextScores ? matchesNegativity(score, measurement.contextScores.get(id), cutoff) : score >= cutoff);
+			});
+			const { checked, details } = await checkCandidates(candidates, measurement.seed, review.rubric);
+			for (const { id } of candidates) {
+				const reviewScore = checked.scores.get(id);
+				if (reviewScore === undefined) scores.delete(id);
+				else if (!review.keepFlag(reviewScore, review.cutoff)) scores.set(id, 0);
+			}
+			const summary = summarize(examples, {
+				...measurement, scores, contextScores,
+				unexpectedIds: measurement.unexpectedIds + checked.unexpectedIds + (attackReview?.checked.unexpectedIds ?? 0),
+			}, cutoff, baselineMeasurement);
 			batched.push({
 				...summary,
 				gate: checkQualityGate(summary, normal.baseline),
 				...(method === "confirm" ? { confirmation: details } : { contextReview: details }),
+				...(attackReview && {
+					attackReview: attackReview.details,
+					totalRequests: measurement.requests + checked.requests + attackReview.checked.requests,
+				}),
 			});
 		}
-		return { rubric: review.rubric, cutoff: review.cutoff, passed: batched.every(({ gate }) => gate.passed), batched };
+		return {
+			rubric: review.rubric,
+			cutoff: review.cutoff,
+			...(recoverConflicts && { attackRubric: JEV_TARGETED_ATTACK_RUBRIC, attackCutoff: TARGETED_ATTACK_CUTOFF }),
+			passed: batched.every(({ gate }) => gate.passed),
+			batched,
+		};
 	}
 
 	return {
@@ -180,6 +219,7 @@ export async function evaluateHoldout(
 		...(flagReview === true && { borderlineConfirmation: await reviewBatches("confirm") }),
 		...(flagReview === "keep-context" && { borderlineContextReview: await reviewBatches("keep-context") }),
 		...(flagReview === "all-flags" && { allFlagContextReview: await reviewBatches("all-flags") }),
+		...(flagReview === "context-conflicts" && { contextConflictReview: await reviewBatches("all-flags", true) }),
 		strengthComparisons: {
 			weak: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.weak),
 			strong: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.strong),
@@ -197,11 +237,12 @@ async function main() {
 			"confirm-borderline": { type: "boolean" },
 			"review-borderline-context": { type: "boolean" },
 			"review-all-flags": { type: "boolean" },
+			"review-context-conflicts": { type: "boolean" },
 		},
 		allowPositionals: true,
 	});
 	if (!positionals.length) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]");
 	}
 	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
 		throw new Error(`Use one of ${[...JEV_CONTEXT_RUBRICS, JEV_EXPLICIT_FRAMING_RUBRIC].join(", ")} for --rubric.`);
@@ -210,8 +251,12 @@ async function main() {
 	const confirmBorderline = values["confirm-borderline"];
 	const reviewBorderlineContext = values["review-borderline-context"];
 	const reviewAllFlags = values["review-all-flags"];
-	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags].filter(Boolean).length > 1) {
+	const reviewContextConflicts = values["review-context-conflicts"];
+	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags, reviewContextConflicts].filter(Boolean).length > 1) {
 		throw new Error("Choose one flag review option at a time.");
+	}
+	if (reviewContextConflicts && !isJevContextRubric(rubric)) {
+		throw new Error("The context conflict review requires a rubric with a separate context score.");
 	}
 	const prepared = await prepareReviews(positionals, values.exclude);
 	const { items, sample } = prepared;
@@ -226,16 +271,18 @@ async function main() {
 			...(confirmBorderline && { maximumConfirmationRequests: batchRequests }),
 			...(reviewBorderlineContext && { maximumContextReviewRequests: batchRequests }),
 			...(reviewAllFlags && { maximumAllFlagReviewRequests: batchRequests }),
+			...(reviewContextConflicts && { maximumContextConflictReviewRequests: canBenchmark ? batchRequests + SEEDS.length : 0 }),
 		}, null, 2));
 		return;
 	}
 	if (!canBenchmark) throw new Error("After removing exclusions and conflicts, the sample needs both Keep and Flag labels.");
 	if (!process.env.TYPESAFE_API_KEY) throw new Error("Set TYPESAFE_API_KEY in .env.local to run the live holdout benchmark.");
 	const client = new TypeSafeClient({ baseURL: "https://api.typesafe.ai", retry: { maxRetries: 0 }, logLevel: "off" });
-	const flagReview = reviewAllFlags ? "all-flags" : reviewBorderlineContext ? "keep-context" : confirmBorderline;
+	const flagReview = reviewContextConflicts ? "context-conflicts" : reviewAllFlags ? "all-flags"
+		: reviewBorderlineContext ? "keep-context" : confirmBorderline;
 	const report = await evaluateHoldout(client, prepared, MIN_INTERVAL_MS, rubric, flagReview);
 	console.log(JSON.stringify({ sample, ...report }, null, 2));
-	if (!report.passed) process.exitCode = 2;
+	if (!(report.contextConflictReview?.passed ?? report.passed)) process.exitCode = 2;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
