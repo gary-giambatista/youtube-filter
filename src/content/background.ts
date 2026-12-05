@@ -4,7 +4,7 @@ import { isPilotToken, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE,
 import { EMPTY_PILOT_METRICS, PILOT_METRIC_KEYS, PILOT_METRICS_KEY, readCount, readPilotMetrics, type PilotMetrics } from "../shared/pilotMetrics";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../shared/retryAfter";
 import { initializePilotAutomaticAccess } from "./pilotAutomaticAccess";
-import { openPilotScoreCache } from "./pilotScoreCache";
+import { openPilotScoreCache, pilotScoreCacheScope } from "./pilotScoreCache";
 
 declare const __YOUFILTER_MOCK__: boolean;
 declare const __YOUFILTER_PILOT__: boolean;
@@ -13,6 +13,7 @@ declare const __YOUFILTER_PILOT_ORIGIN__: string;
 const PILOT_SCORE_URL = __YOUFILTER_PILOT_ORIGIN__ + PILOT_SCORE_PATH;
 let pilotCooldown: Promise<PilotCooldown | undefined> | undefined;
 let pilotMetricsWrite = Promise.resolve();
+const activePilotScores = new Map<string, Map<string, Promise<PilotResponse>>>();
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
 	if (!isClassificationRequest(message)) return;
@@ -74,7 +75,31 @@ async function scoreAndRecordPilotTitles(titles: string[], token: string, hasCon
 }
 
 async function scorePilotTitles(titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
-	const cache = await openPilotScoreCache(PILOT_SCORE_URL, token, titles);
+	const scope = await pilotScoreCacheScope(PILOT_SCORE_URL, token);
+	while (true) {
+		const active = activePilotScores.get(scope) ?? new Map<string, Promise<PilotResponse>>();
+		const overlaps = new Set(titles.flatMap((title) => {
+			const pending = active.get(title);
+			return pending ? [pending] : [];
+		}));
+		if (overlaps.size) {
+			await Promise.allSettled(overlaps);
+			continue;
+		}
+
+		// Hold the titles through the cache write so queued callers read the new scores.
+		const scoring = scoreCachedPilotTitles(scope, titles, token, metrics, hasConsent).finally(() => {
+			for (const title of titles) active.delete(title);
+			if (!active.size) activePilotScores.delete(scope);
+		});
+		for (const title of titles) active.set(title, scoring);
+		activePilotScores.set(scope, active);
+		return scoring;
+	}
+}
+
+async function scoreCachedPilotTitles(scope: string, titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
+	const cache = await openPilotScoreCache(scope, titles);
 	const cachedCount = cache.scores.size;
 	const missing = titles.filter((title) => !cache.scores.has(title));
 	let cooldown: PilotCooldown | undefined;

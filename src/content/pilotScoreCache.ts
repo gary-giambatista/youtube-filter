@@ -36,8 +36,11 @@ function updateCache(scope: string, update: (entries: Cache["entries"]) => Cache
 	return pendingWrite;
 }
 
-export async function openPilotScoreCache(scoreUrl: string, token: string, titles: string[]) {
-	const scope = await digest(JSON.stringify([scoreUrl, JEV_MODEL, JEV_CONTEXT_RUBRIC, token]));
+export function pilotScoreCacheScope(scoreUrl: string, token: string) {
+	return digest(JSON.stringify([scoreUrl, JEV_MODEL, JEV_CONTEXT_RUBRIC, token]));
+}
+
+export async function openPilotScoreCache(scope: string, titles: string[]) {
 	const keys = new Map(await Promise.all(titles.map(async (title) => {
 		const key = await digest(JSON.stringify([scope, title]));
 		return [title, key] as const;

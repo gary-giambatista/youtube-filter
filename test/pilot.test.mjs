@@ -1070,6 +1070,86 @@ test("pilot cache survives a worker restart, fetches only missing scores, and ex
 	assert.doesNotMatch(reopened.querySelector("#pilot-status").textContent, /cached/);
 });
 
+test("overlapping pilot batches reuse scores without reserving shared titles twice", async (t) => {
+	const token = "overlap-test-token";
+	const firstResponse = Promise.withResolvers();
+	t.after(firstResponse.resolve);
+	const providerBatches = [];
+	const reserved = [];
+	const worker = createWorker(async (_url, { body }) => {
+		const { state, questions } = JSON.parse(body);
+		const titles = Object.values(state.titles);
+		providerBatches.push(titles);
+		if (titles.includes("Shared title")) await firstResponse.promise;
+		const answers = Object.fromEntries(Object.keys(questions).map((id) =>
+			[id, { type: "noul", noul: id.endsWith("_context") ? 0.15 : 0.96 }]));
+		return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: titles.length * 100 } });
+	});
+	const { backgroundPort, session } = setup(t, (url, init) => worker.fetch(new Request(url, init), {
+		TYPESAFE_API_KEY: "fake-provider-key",
+		YOUFILTER_PILOT_TOKEN: token,
+		PILOT_TITLE_BUDGET: {
+			getByName: () => ({
+				fetch: async (request) => {
+					reserved.push(Number(await request.text()));
+					return new Response(null, { status: 204 });
+				},
+			}),
+		},
+	}), 0);
+	const request = (titles) => backgroundPort.send({ type: PILOT_SCORE, titles, token }, popupSender);
+	const first = request(["Shared title", "First title"]);
+	await waitFor(() => providerBatches.length === 1);
+	const overlapping = request(["Second title", "Shared title"]);
+	const disjoint = request(["Disjoint title"]);
+	await disjoint;
+	assert.deepEqual(providerBatches, [["Shared title", "First title"], ["Disjoint title"]]);
+	firstResponse.resolve();
+	const [initial, reused] = await Promise.all([first, overlapping]);
+	assert.deepEqual(providerBatches, [["Shared title", "First title"], ["Disjoint title"], ["Second title"]]);
+	assert.deepEqual(reserved, [2, 1, 1]);
+	assert.equal(reused.cachedCount, 1);
+	assert.deepEqual(reused.rows.map(({ title }) => title), ["Second title", "Shared title"]);
+	assert.deepEqual(reused.rows[1], initial.rows[0]);
+	const { titlesSent, cacheHits, workerRequests, inputTokens } = (await session.get())[PILOT_METRICS_KEY];
+	assert.deepEqual({ titlesSent, cacheHits, workerRequests, inputTokens }, { titlesSent: 4, cacheHits: 1, workerRequests: 3, inputTokens: 400 });
+});
+
+test("a queued automatic batch honors consent revoked while waiting for a shared score", async (t) => {
+	const token = "overlap-consent-token";
+	const firstResponse = Promise.withResolvers();
+	t.after(firstResponse.resolve);
+	const sent = [];
+	const { backgroundPort, session } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		sent.push(items.map(({ title }) => title));
+		await firstResponse.promise;
+		const results = items.map(({ id }) => ({ id, status: "ok", negativeProbability: 0.96, contextProbability: 0.15 }));
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results });
+	}, 0);
+	const grantKey = "pilotAutomatic:1";
+	await session.set({ [grantKey]: { id: "initial-grant", token } });
+	const readSession = session.get;
+	let grantReceived = false;
+	session.get = async (key) => {
+		const values = await readSession(key);
+		if (key === grantKey && values[grantKey]) grantReceived = true;
+		return values;
+	};
+	const first = backgroundPort.send({ type: PILOT_SCORE, titles: ["Shared title"], token }, popupSender);
+	await waitFor(() => sent.length === 1);
+	const automatic = backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["Shared title", "Queued title"] },
+		{ id: extensionId, url: "https://www.youtube.com/", tab: { id: 1 }, frameId: 0 });
+	await waitFor(() => grantReceived);
+	await session.remove(grantKey);
+	firstResponse.resolve();
+	await first;
+	assert.equal(await automatic, null);
+	assert.deepEqual(sent, [["Shared title"]]);
+	const { titlesSent, workerRequests } = (await session.get())[PILOT_METRICS_KEY];
+	assert.deepEqual({ titlesSent, workerRequests }, { titlesSent: 1, workerRequests: 1 });
+});
+
 test("pilot cache preserves hits during an outage and clears them after token rejection", async (t) => {
 	const token = "first-pilot-token";
 	let status = 200;
