@@ -384,6 +384,7 @@
               </table>
             </div>
             <p>Following up within each batch used 2.2–4.3% more input tokens than pooling across the whole sample. Pairing batches recovered the missed title and used 1.1–2.2% more input tokens than full pooling. The benchmark modes support both options through <code>--review-feed-batches</code> and <code>--pool-adjacent</code>. Pairing in a live feed would require waiting for a second batch. Validate the chosen grouping with independent labels and measure that wait before rollout.</p>
+            <p id="shared-grouping-comparison"><code>--compare-review-groupings</code> holds the initial answers fixed across all three groupings. For 87 labeled titles, it would use 99 shared calls for the single-title baseline and both initial batch orders, plus up to 36 follow-up calls. The shared run saves 198 calls compared with running each grouping separately. The comparison reports total usage and each grouping's precision and recall gates. The release decision uses the grouping intended for the live scorer.</p>
           </div>
           <div>
             <h3>Second blind review</h3>

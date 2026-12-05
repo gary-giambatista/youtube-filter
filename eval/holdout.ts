@@ -20,7 +20,10 @@ const SEEDS = ["a", "b"];
 export const KEEP_CONTEXT_CUTOFF = 0.7;
 const TARGETED_ATTACK_CUTOFF = 0.9;
 const BUNDLED_CUTOFFS = { attack: TARGETED_ATTACK_CUTOFF, keep: KEEP_CONTEXT_CUTOFF, ...AMBIGUITY_CUTOFFS };
-type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled" | "compact" | "feed-batches" | "paired-feed-batches";
+const REVIEW_GROUPINGS = ["pooled", "feed-batches", "paired-feed-batches"] as const;
+type ReviewGrouping = typeof REVIEW_GROUPINGS[number];
+type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled" | "compact" | "compare-groupings"
+	| Exclude<ReviewGrouping, "pooled">;
 const flagReviews = {
 	confirm: { rubric: JEV_CONFIRMATION_RUBRIC, cutoff: 0.9, includeWeak: false, keepFlag: (score: number, cutoff: number) => score >= cutoff },
 	"keep-context": { rubric: JEV_KEEP_CONTEXT_RUBRIC, cutoff: KEEP_CONTEXT_CUTOFF, includeWeak: false, keepFlag: (score: number, cutoff: number) => score < cutoff },
@@ -149,7 +152,8 @@ export async function evaluateHoldout(
 	const examples = makeHoldoutExamples(prepared.items);
 	const baselineMeasurement = await measure(client, examples, 1, SEEDS[0], interval, rubric);
 	const grouping = flagReview === "feed-batches" || flagReview === "paired-feed-batches" ? flagReview : "pooled";
-	const compact = flagReview === "compact" || grouping !== "pooled";
+	const compareGroupings = flagReview === "compare-groupings";
+	const compact = flagReview === "compact" || compareGroupings || grouping !== "pooled";
 	const measurements: (typeof baselineMeasurement)[] = [];
 	for (const seed of SEEDS) {
 		if (interval) await delay(interval);
@@ -245,7 +249,7 @@ export async function evaluateHoldout(
 		};
 	}
 
-	async function reviewBundledBatches() {
+	async function reviewBundledBatches(grouping: ReviewGrouping) {
 		const batched = [];
 		for (const measurement of measurements) {
 			const contextScores = new Map(measurement.contextScores);
@@ -283,6 +287,7 @@ export async function evaluateHoldout(
 					batchSizes: followUpBatches.map((batch) => batch.length),
 					requests: checked.requests,
 					inputTokens: checked.inputTokens,
+					requestsWithUsage: checked.requestsWithUsage,
 					rateLimited: checked.rateLimited,
 					failed: checked.failed,
 				},
@@ -297,6 +302,25 @@ export async function evaluateHoldout(
 		};
 	}
 
+	async function compareReviewGroupings() {
+		const results = [];
+		for (const grouping of REVIEW_GROUPINGS) results.push(await reviewBundledBatches(grouping));
+		const shared = [baselineMeasurement, ...measurements];
+		const followUps = results.flatMap(({ batched }) => batched.map(({ review }) => review));
+		const calls = [...shared, ...followUps];
+		const sharedRequests = shared.reduce((total, { requests }) => total + requests, 0);
+		return {
+			passingGroupings: results.filter(({ passed }) => passed).map(({ grouping }) => grouping),
+			sharedRequests,
+			requestsSaved: sharedRequests * (results.length - 1),
+			totalRequests: calls.reduce((total, { requests }) => total + requests, 0),
+			totalInputTokens: calls.every(({ requests, requestsWithUsage }) => requests === requestsWithUsage)
+				? calls.reduce((total, { inputTokens }) => total + inputTokens, 0)
+				: null,
+			results,
+		};
+	}
+
 	return {
 		model: JEV_MODEL,
 		rubric,
@@ -306,7 +330,8 @@ export async function evaluateHoldout(
 		...(flagReview === "keep-context" && { borderlineContextReview: await reviewBatches("keep-context") }),
 		...(flagReview === "all-flags" && { allFlagContextReview: await reviewBatches("all-flags") }),
 		...(flagReview === "context-conflicts" && { contextConflictReview: await reviewBatches("all-flags", true) }),
-		...((flagReview === "bundled" || compact) && { bundledReview: await reviewBundledBatches() }),
+		...((flagReview === "bundled" || compact) && !compareGroupings && { bundledReview: await reviewBundledBatches(grouping) }),
+		...(compareGroupings && { groupingComparison: await compareReviewGroupings() }),
 		strengthComparisons: {
 			weak: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.weak),
 			strong: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.strong),
@@ -319,7 +344,8 @@ function validateReviewRubric(flagReview: FlagReview, rubric: string) {
 	if ((flagReview === "context-conflicts" || flagReview === "bundled") && !isJevContextRubric(rubric)) {
 		throw new Error("This flag review requires a rubric with a separate context score.");
 	}
-	if ((flagReview === "compact" || flagReview === "feed-batches" || flagReview === "paired-feed-batches") && rubric !== JEV_CONTEXT_RUBRIC) {
+	if ((flagReview === "compact" || flagReview === "compare-groupings" || flagReview === "feed-batches" || flagReview === "paired-feed-batches")
+		&& rubric !== JEV_CONTEXT_RUBRIC) {
 		throw new Error(`The compact review uses ${JEV_CONTEXT_RUBRIC} as the single-title baseline.`);
 	}
 }
@@ -339,11 +365,12 @@ async function main() {
 			"review-compact": { type: "boolean" },
 			"review-feed-batches": { type: "boolean" },
 			"pool-adjacent": { type: "boolean" },
+			"compare-review-groupings": { type: "boolean" },
 		},
 		allowPositionals: true,
 	});
 	if (!positionals.length && !(values.prepare && values.packet)) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact | --review-feed-batches [--pool-adjacent]] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact | --review-feed-batches [--pool-adjacent] | --compare-review-groupings] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
 	}
 	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
 		throw new Error(`Use one of ${[...JEV_CONTEXT_RUBRICS, JEV_EXPLICIT_FRAMING_RUBRIC].join(", ")} for --rubric.`);
@@ -355,15 +382,17 @@ async function main() {
 	const reviewContextConflicts = values["review-context-conflicts"];
 	const reviewBundled = values["review-bundled"];
 	const reviewFeedBatches = values["review-feed-batches"];
-	const reviewCompact = values["review-compact"] || reviewFeedBatches;
+	const compareGroupings = values["compare-review-groupings"];
+	const reviewCompact = values["review-compact"] || reviewFeedBatches || compareGroupings;
 	if (values["pool-adjacent"] && !reviewFeedBatches) throw new Error("--pool-adjacent requires --review-feed-batches.");
 	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags, reviewContextConflicts, reviewBundled,
-		values["review-compact"], reviewFeedBatches].filter(Boolean).length > 1) {
+		values["review-compact"], reviewFeedBatches, compareGroupings].filter(Boolean).length > 1) {
 		throw new Error("Choose one flag review option at a time.");
 	}
 	const grouping = values["pool-adjacent"] ? "paired-feed-batches" : reviewFeedBatches ? "feed-batches" : "pooled";
-	const flagReview = grouping !== "pooled" ? grouping : reviewCompact ? "compact" : reviewBundled ? "bundled" : reviewContextConflicts ? "context-conflicts"
-		: reviewAllFlags ? "all-flags" : reviewBorderlineContext ? "keep-context" : (confirmBorderline ?? false);
+	const flagReview = compareGroupings ? "compare-groupings" : grouping !== "pooled" ? grouping : reviewCompact ? "compact"
+		: reviewBundled ? "bundled" : reviewContextConflicts ? "context-conflicts" : reviewAllFlags ? "all-flags"
+		: reviewBorderlineContext ? "keep-context" : (confirmBorderline ?? false);
 	validateReviewRubric(flagReview, rubric);
 	const prepared = await prepareReviews(positionals, values.exclude, values.packet);
 	const { items, sample } = prepared;
@@ -372,6 +401,7 @@ async function main() {
 	if (values.prepare) {
 		const batchRequests = canBenchmark ? SEEDS.length * Math.ceil(items.length / PILOT_BATCH_SIZE) : 0;
 		const eligible = sample.packet ? sample.packet.assigned - sample.packet.previouslySeen : 0;
+		const groupingCount = compareGroupings ? REVIEW_GROUPINGS.length : 1;
 		console.log(JSON.stringify({
 			rubric,
 			sample,
@@ -384,15 +414,17 @@ async function main() {
 			...(reviewBundled && { maximumBundledReviewRequests: batchRequests }),
 			...(reviewCompact && {
 				reviewVariant: "compact",
-				reviewGrouping: grouping,
+				...(compareGroupings ? { reviewGroupings: REVIEW_GROUPINGS } : { reviewGrouping: grouping }),
 				model: JEV_MODEL,
 				batchSize: PILOT_BATCH_SIZE,
 				seeds: SEEDS,
 				cutoffs: { negativity: NEGATIVITY_MATCH_STRENGTHS.normal, context: DEFAULT_CONTEXT_LIMIT, ...BUNDLED_CUTOFFS },
 				criteria: QUALITY_GATE,
-				maximumBundledReviewRequests: batchRequests,
+				maximumBundledReviewRequests: batchRequests * groupingCount,
 				...(sample.packet && {
-					maximumRequestsForFullPacket: eligible >= 2 ? eligible + 2 * SEEDS.length * Math.ceil(eligible / PILOT_BATCH_SIZE) : 0,
+					maximumRequestsForFullPacket: eligible >= 2
+						? eligible + (1 + groupingCount) * SEEDS.length * Math.ceil(eligible / PILOT_BATCH_SIZE)
+						: 0,
 				}),
 			}),
 		}, null, 2));
@@ -404,7 +436,8 @@ async function main() {
 	const client = new TypeSafeClient({ baseURL: "https://api.typesafe.ai", retry: { maxRetries: 0 }, logLevel: "off" });
 	const report = await evaluateHoldout(client, prepared, MIN_INTERVAL_MS, rubric, flagReview);
 	console.log(JSON.stringify({ sample, ...report }, null, 2));
-	if (!(report.bundledReview?.passed ?? report.contextConflictReview?.passed ?? report.passed)) process.exitCode = 2;
+	const comparisonPassed = report.groupingComparison && report.groupingComparison.passingGroupings.length > 0;
+	if (!(comparisonPassed ?? report.bundledReview?.passed ?? report.contextConflictReview?.passed ?? report.passed)) process.exitCode = 2;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

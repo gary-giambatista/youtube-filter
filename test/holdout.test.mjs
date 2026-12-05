@@ -76,6 +76,10 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	const pairedPlan = JSON.parse((await run("--prepare", "--review-feed-batches", "--pool-adjacent")).stdout);
 	assert.equal(pairedPlan.maximumBundledReviewRequests, 2);
 	assert.equal(pairedPlan.reviewGrouping, "paired-feed-batches");
+	const comparisonPlan = JSON.parse((await run("--prepare", "--compare-review-groupings")).stdout);
+	assert.equal(comparisonPlan.plannedRequests, 4);
+	assert.equal(comparisonPlan.maximumBundledReviewRequests, 6);
+	assert.deepEqual(comparisonPlan.reviewGroupings, ["pooled", "feed-batches", "paired-feed-batches"]);
 	await assert.rejects(run("--prepare", "--confirm-borderline", "--review-borderline-context"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-all-flags", "--review-borderline-context"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-all-flags", "--review-context-conflicts"), /Choose one flag review option/);
@@ -85,6 +89,8 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	await assert.rejects(run("--prepare", "--review-compact", "--review-bundled"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-feed-batches", "--review-compact"), /Choose one flag review option/);
 	await assert.rejects(run("--prepare", "--review-compact", "--pool-adjacent"), /requires --review-feed-batches/);
+	await assert.rejects(run("--prepare", "--compare-review-groupings", "--review-compact"), /Choose one flag review option/);
+	await assert.rejects(run("--prepare", "--compare-review-groupings", "--rubric", "negativity-context-v3"), /uses negativity-context-v1 as the single-title baseline/);
 	await assert.rejects(run("--prepare", "--review-compact", "--rubric", "negativity-context-v3"), /uses negativity-context-v1 as the single-title baseline/);
 
 	const tsv = join(directory, "development.tsv");
@@ -401,6 +407,7 @@ test("feed-batch follow-ups preserve their original batch and skip groups withou
 	const candidates = new Set(["t001", "t002", "t003", "t004"]);
 	const primaryCalls = [];
 	const followUpCalls = [];
+	let dropFirstFollowUpAnswer = false;
 	const noul = (score) => ({ type: "noul", noul: score });
 	const client = new TypeSafeClient({
 		apiKey: "test-api-key",
@@ -420,6 +427,7 @@ test("feed-batch follow-ups preserve their original batch and skip groups withou
 			} else {
 				followUpCalls.push(ids);
 				for (const id of ids) {
+					if (dropFirstFollowUpAnswer && followUpCalls.length === 1 && id === ids[0]) continue;
 					answers[id] = noul(id === "t004" ? 0.94 : 0.2);
 					if (id !== "t004") {
 						answers[id + "_genericTease"] = noul(0.1);
@@ -462,6 +470,26 @@ test("feed-batch follow-ups preserve their original batch and skip groups withou
 	assert.deepEqual(followUpCalls, expectedPairs);
 	assert.equal(paired.grouping, "paired-feed-batches");
 	assert.equal(paired.passed, true);
+
+	primaryCalls.length = 0;
+	followUpCalls.length = 0;
+	dropFirstFollowUpAnswer = true;
+	const report = await evaluateHoldout(client, denser, 0, undefined, "compare-groupings");
+	const compared = report.groupingComparison;
+	assert.equal(primaryCalls.length, items.length + 8);
+	assert.deepEqual(primaryCalls.slice(items.length), pairedCalls);
+	assert.deepEqual(compared.results.map(({ grouping }) => grouping), ["pooled", "feed-batches", "paired-feed-batches"]);
+	assert.deepEqual(compared.passingGroupings, ["feed-batches", "paired-feed-batches"]);
+	assert.deepEqual(compared.results[0].batched.map(({ gate }) => gate.checks.completeAnswers), [false, true]);
+	assert.equal(compared.results[0].passed, false);
+	assert.equal(compared.sharedRequests, primaryCalls.length);
+	assert.equal(compared.totalRequests, primaryCalls.length + followUpCalls.length);
+	assert.equal(compared.requestsSaved, 2 * primaryCalls.length);
+	assert.equal(compared.totalInputTokens, 12 * compared.totalRequests);
+	const outcomes = (review) => review.batched.map(({ gate, falsePositiveIds, falseNegativeIds, review: { batchSizes } }) =>
+		({ gate, falsePositiveIds, falseNegativeIds, batchSizes }));
+	assert.deepEqual(outcomes(compared.results[2]), outcomes(paired));
+	assert.equal(report.bundledReview, undefined);
 });
 
 test("the holdout gate uses both batch orders and excludes disputed and previously reviewed titles from Jev", async () => {

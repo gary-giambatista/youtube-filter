@@ -135,6 +135,8 @@ Use `--review-compact` to evaluate the lower-token candidate with pooled follow-
 
 Use `--review-feed-batches` in place of `--review-compact` to follow up within each original batch. Add `--pool-adjacent` to benchmark pooling candidates across two consecutive initial batches. All follow-up requests still have at most 16 titles. The report shows the grouping and follow-up batch sizes. For release validation, use the grouping planned for the live scorer. [Request and quality comparison](project-plan.html#feed-batch-review)
 
+Use `--compare-review-groupings` to compare all three options on the same single-title baseline and the same two initial batch runs. The report gives the actual API calls and input tokens for the full comparison and lists which groupings passed both orders under `groupingComparison`. Exit status `2` means every grouping failed at least one order. Use the intended live grouping's own result for the release decision.
+
 ### Prepare a fresh blind review
 
 Save candidates in a UTF-8 text file with one video title per line. Pass every dataset used to tune the filter so the packet can exclude previous titles before review.
@@ -153,7 +155,7 @@ npm run --silent eval:holdout -- --prepare --review-compact --packet output/fres
 npm run --silent eval:holdout -- --prepare --review-compact --packet output/fresh-review.html --exclude eval/titles.tsv --exclude ./prior-labels.json ./youfilter-holdout.json
 ```
 
-The audit records a fingerprint of the packet's title list and shows eligible titles still awaiting labels. It also shows the model, batch orders, cutoffs, and an upper bound on API requests if the full eligible packet is labeled. With an export, it plans requests using the agreed Keep and Flag labels. Live scoring uses the packet's title wording and stops if an export contains a title outside the packet. Once the preflight is ready, repeat the second command without `--prepare` to score the labels.
+The audit records a fingerprint of the packet's title list and shows eligible titles still awaiting labels. It also shows the model, batch orders, cutoffs, and an upper bound on API requests if the full eligible packet is labeled. With an export, it plans requests using the agreed Keep and Flag labels. Live scoring uses the packet's title wording and stops if an export contains a title outside the packet. Once the preflight is ready, repeat the second command without `--prepare` to score the labels. Substitute `--compare-review-groupings` for `--review-compact` in either command to plan or run the shared comparison.
 
 ### Get a second blind opinion
 
