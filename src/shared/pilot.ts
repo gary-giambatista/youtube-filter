@@ -74,7 +74,11 @@ export function readPilotCooldown(value: unknown): PilotCooldown | undefined {
 
 type PilotFailureReason = "token" | "unavailable";
 export type PilotAutomaticFailure = { reason: PilotFailureReason; canRetry: boolean };
-export type PilotResponse = ({ rows: PilotRow[]; cachedCount: number } & Partial<PilotCooldown>) | { error: PilotFailureReason };
+export type PilotResponse = ({
+	rows: PilotRow[];
+	cachedCount: number;
+	skippedForCooldown?: true;
+} & Partial<PilotCooldown>) | { error: PilotFailureReason };
 
 export function readPilotAutomaticFailure(value: unknown): PilotAutomaticFailure | undefined {
 	if (value && typeof value === "object" && "reason" in value && (value.reason === "token" || value.reason === "unavailable")

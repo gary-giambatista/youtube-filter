@@ -335,7 +335,10 @@ export function initializePilotPagePreview() {
 			const attempted = cooldown || shouldPause ? scored.map(({ title }) => title) : titles;
 			// Only remember titles handled by the current feed and consent state.
 			for (const title of attempted) automaticAttempted.add(title);
-			if (cooldown) automaticRetryAt = cooldown.retryAt;
+			if (cooldown) {
+				automaticRetryAt = cooldown.retryAt;
+				if (!scored.length && "skippedForCooldown" in result && result.skippedForCooldown === true) automaticBatches--;
+			}
 			if (shouldPause) setAutomaticPause("unavailable");
 			if (!scored.length || !automaticOptions) return;
 			automaticPreview ??= { snapshot: { id: crypto.randomUUID(), cards: [] }, rows: [],

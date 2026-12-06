@@ -995,6 +995,36 @@ test("automatic batch collection reads titles only near the viewport and priorit
 	assert.equal(requests.length, 2);
 });
 
+test("an existing cooldown with no cached scores preserves all four automatic batch slots", async (t) => {
+	const requests = [];
+	const { page, popup, session } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		return automaticTestResponse(items);
+	}, 66);
+	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	await session.set({ [PILOT_COOLDOWN_KEY]: { retryAt: Date.now() + 1_050 } });
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "stored-cooldown-fixture-token";
+	toggle.click();
+	let metrics;
+	for (let attempt = 0; !metrics?.cooldownSkips && attempt < 40; attempt++) {
+		await delay(10);
+		metrics = (await session.get())[PILOT_METRICS_KEY];
+	}
+	assert.equal(metrics?.cooldownSkips, 1);
+	assert.equal(metrics.workerRequests, 0);
+	assert.deepEqual(requests, []);
+
+	await waitFor(() => requests.length >= 3);
+	await delay(300);
+	assert.deepEqual(requests.map(batch => batch.length), [16, 16, 16, 16]);
+	assert.equal(new Set(requests.flat()).size, 64);
+	assert.equal(page.document.querySelectorAll(".yt-pilot-preview-blur").length, 4);
+});
+
 test("automatic scoring waits for the Worker cooldown before retrying visible titles", async (t) => {
 	const requests = [];
 	const { page, popup } = setup(t, async (_url, init) => {

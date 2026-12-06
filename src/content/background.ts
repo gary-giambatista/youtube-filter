@@ -140,7 +140,12 @@ async function scoreCachedPilotTitles(active: PilotScoreScope, revision: number,
 			return { error: "unavailable" };
 		}
 	}
-	return { rows: titles.map((title) => ({ title, score: cache.scores.get(title) })), cachedCount, ...cooldown };
+	return {
+		rows: titles.map((title) => ({ title, score: cache.scores.get(title) })),
+		cachedCount,
+		...cooldown,
+		...(hasConsent && metrics.cooldownSkips > 0 && { skippedForCooldown: true }),
+	};
 }
 
 type WorkerResult = { rows: PilotRow[]; inputTokens?: number } | PilotCooldown | { error: "token" };

@@ -81,6 +81,8 @@ An all-cache request uses the existing scores locally. When the Worker rejects a
 
 When TypeSafe rate-limits scoring or reports overload, the pilot honors the Worker's `Retry-After` and shows how long to wait. The Worker supplies a three-second pause when TypeSafe omits a usable delay. The pause survives reopening the popup and restarting the extension worker. Cached scores remain available during the pause, and the next scoring click after it expires can request the missing scores.
 
+An automatic attempt preserves its page batch slot when an existing cooldown holds the request locally and there are no cached scores to apply. The pilot resumes automatic scoring after the wait.
+
 When the hosted allowance runs out, the popup identifies the daily limit and shows the reset time in your local time zone. The notice also appears when automatic scoring hits the limit.
 
 If an automatic batch fails or the Worker returns no scores for the uncached titles it received, the pilot pauses and the popup shows the reason. Update the token if needed, then choose **Retry automatic scoring** to try the visible unscored titles again. Cards with cached or newly completed scores stay filtered, and retries count against the page's four-batch limit. A Worker cooldown still controls when automatic scoring can resume.
