@@ -781,6 +781,44 @@ test("automatic scrolling scores near cards one batch at a time, preserves revea
 	assert.equal(requests.length, 4);
 });
 
+test("automatic batch collection reads titles only near the viewport and prioritizes visible cards", async (t) => {
+	const requests = [];
+	let titleReads = 0;
+	const { page, popup } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push({ titles: items.map(({ title }) => title), titleReads });
+		return automaticTestResponse(items);
+	}, 72);
+	const cards = page.document.querySelectorAll("ytd-rich-item-renderer");
+	cards.forEach((card, index) => {
+		const query = card.querySelector.bind(card);
+		card.querySelector = (selector) => {
+			if (selector.startsWith('[id="video-title"]')) titleReads++;
+			return query(selector);
+		};
+		placeCard(page, card, index >= 68 ? 60 : page.innerHeight + (index >= 66 ? 200 : 1000));
+	});
+	placeCard(page, cards[64], -400);
+	cards[65].getBoundingClientRect = () => new page.DOMRect(0, 0, 0, 0);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "viewport-read-fixture-token";
+	toggle.click();
+	await waitFor(() => cards[68].classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests[0], {
+		titles: ["Pilot title 68", "Pilot title 69", "Pilot title 70", "Pilot title 71", "Pilot title 66", "Pilot title 67"],
+		titleReads: 6,
+	});
+	assert.equal(requests.length, 1);
+
+	placeCard(page, cards[0]);
+	page.dispatchEvent(new page.Event("scroll"));
+	await waitFor(() => cards[0].classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests[1].titles, ["Pilot title 0"]);
+	assert.equal(requests.length, 2);
+});
+
 test("automatic scoring waits for the Worker cooldown before retrying visible titles", async (t) => {
 	const requests = [];
 	const { page, popup } = setup(t, async (_url, init) => {

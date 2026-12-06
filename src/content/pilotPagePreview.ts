@@ -6,7 +6,7 @@ import { observePilotAutomaticOptions } from "../shared/pilotAutomaticOptions";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { initializePilotHoverPreview } from "./pilotHoverPreview";
 import { initializePilotThumbnailBlur } from "./pilotThumbnailBlur";
-import { extractVideo, feedVideos, findFeed, findShorts, isRecommendationRoute, WATCH_LINKS, type Video } from "./youtube";
+import { extractVideo, feedCards, findFeed, findShorts, isRecommendationRoute, WATCH_LINKS, type Video } from "./youtube";
 
 type Snapshot = { id: string; cards: { element: Element; video: Video }[] };
 type PreviewCard = { video: Video; effect: PilotPreviewEffect; button?: HTMLButtonElement };
@@ -16,11 +16,18 @@ const hideClass = "yt-pilot-preview-hide";
 const AUTOMATIC_LOOKAHEAD_PX = 300;
 const AUTOMATIC_BATCH_DELAY_MS = 125;
 
-function* availableCards(feed: Element | undefined, discoveredShorts?: ReadonlySet<Element>) {
+function* availableCardElements(feed: Element | undefined, discoveredShorts?: ReadonlySet<Element>) {
 	if (!feed) return;
 	const shorts = discoveredShorts ?? findShorts(feed);
-	for (const card of feedVideos(feed)) {
-		if (!shorts.has(card.element)) yield card;
+	for (const element of feedCards(feed)) {
+		if (!shorts.has(element)) yield element;
+	}
+}
+
+function* availableCards(feed: Element | undefined, discoveredShorts?: ReadonlySet<Element>) {
+	for (const element of availableCardElements(feed, discoveredShorts)) {
+		const video = extractVideo(element);
+		if (video) yield { element, video };
 	}
 }
 
@@ -41,14 +48,18 @@ function collectCards(feed: Element | undefined) {
 function collectAutomaticTitles(feed: Element, attempted: ReadonlySet<string>, revealed: ReadonlySet<string>) {
 	const visible = new Set<string>();
 	const nearby = new Set<string>();
-	for (const { element, video } of availableCards(feed)) {
-		if (attempted.has(video.title) || revealed.has(video.id)) continue;
+	const viewportBottom = window.innerHeight;
+	for (const element of availableCardElements(feed)) {
 		const { top, bottom, width, height } = element.getBoundingClientRect();
-		if (width <= 0 || height <= 0 || bottom < 0 || top > window.innerHeight + AUTOMATIC_LOOKAHEAD_PX) continue;
-		if (top <= window.innerHeight) {
+		if (width <= 0 || height <= 0 || bottom < 0 || top > viewportBottom + AUTOMATIC_LOOKAHEAD_PX) continue;
+		const isVisible = top <= viewportBottom;
+		if (!isVisible && nearby.size >= PILOT_BATCH_SIZE) continue;
+		const video = extractVideo(element);
+		if (!video || attempted.has(video.title) || revealed.has(video.id)) continue;
+		if (isVisible) {
 			visible.add(video.title);
 			if (visible.size === PILOT_BATCH_SIZE) break;
-		} else if (nearby.size < PILOT_BATCH_SIZE) {
+		} else {
 			nearby.add(video.title);
 		}
 	}

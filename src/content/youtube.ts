@@ -60,10 +60,16 @@ export function extractVideo(card: Element): Video | undefined {
 	if (title && title.length <= 500) return { id, title };
 }
 
-export function* feedVideos(feed: Element) {
+export function* feedCards(feed: Element) {
 	for (const element of feed.querySelectorAll(CARDS)) {
 		const parentCard = element.parentElement?.closest(CARDS);
 		if (parentCard && feed.contains(parentCard)) continue;
+		yield element;
+	}
+}
+
+export function* feedVideos(feed: Element) {
+	for (const element of feedCards(feed)) {
 		const video = extractVideo(element);
 		if (video) yield { element, video };
 	}
