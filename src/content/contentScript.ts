@@ -1,7 +1,7 @@
 import { BATCH_SIZE, CLASSIFY, readDecision, type ClassificationRequest } from "../shared/classification";
 import { BLUR_LEVELS, readSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { initializePilotPagePreview } from "./pilotPagePreview";
-import { extractVideo, feedVideos, FEED_ELEMENTS, findFeed, findShorts, isRecommendationRoute, SURFACES, type Video } from "./youtube";
+import { extractVideo, feedVideos, FEED_ELEMENTS, findFeed, findShorts, isRecommendationRoute, SURFACES, VIDEO_TITLES, type Video } from "./youtube";
 
 declare const __YOUFILTER_MOCK__: boolean;
 declare const __YOUFILTER_PILOT__: boolean;
@@ -9,6 +9,7 @@ declare const __YOUFILTER_PILOT__: boolean;
 const filterClasses = [...BLUR_LEVELS.map((level) => `yt-neg-filter-on-${level}`),
 	"yt-neg-filter-mouseover-show", "yt-neg-filter-mouseover-hide"];
 const shortsClass = "yt-short-filter-on";
+const readsVideoTitles = __YOUFILTER_MOCK__ || __YOUFILTER_PILOT__;
 
 type Card = Video & { attempted: boolean; negative?: boolean };
 
@@ -138,6 +139,11 @@ const observer = new MutationObserver((records) => {
 	}
 	for (const record of records) {
 		const target = record.target instanceof Element ? record.target : record.target.parentElement;
+		const changedNodes = [...record.addedNodes, ...record.removedNodes];
+		if (record.attributeName === "title" && !target?.matches(VIDEO_TITLES)) continue;
+		const textOnly = record.type === "characterData"
+			|| (record.type === "childList" && !changedNodes.some((node) => node instanceof Element));
+		if (textOnly && !(readsVideoTitles && target?.closest(VIDEO_TITLES))) continue;
 		if (target?.closest(FEED_ELEMENTS) && feed.contains(target)) {
 			scheduleScan();
 			return;
@@ -146,7 +152,7 @@ const observer = new MutationObserver((records) => {
 			scheduleScan();
 			return;
 		}
-		for (const node of [...record.addedNodes, ...record.removedNodes]) {
+		for (const node of changedNodes) {
 			if (node instanceof Element && (node.matches(`${SURFACES}, ${FEED_ELEMENTS}`) || node.querySelector(`${SURFACES}, ${FEED_ELEMENTS}`))) {
 				scheduleScan();
 				return;
@@ -157,7 +163,7 @@ const observer = new MutationObserver((records) => {
 observer.observe(document.documentElement, {
 	childList: true,
 	subtree: true,
-	characterData: true,
+	characterData: readsVideoTitles,
 	attributes: true,
-	attributeFilter: ["href", "title", "hidden", "page-subtype"],
+	attributeFilter: ["href", "hidden", "page-subtype", ...(readsVideoTitles ? ["title"] : [])],
 });

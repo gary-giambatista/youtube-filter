@@ -7,6 +7,7 @@ const EXCLUDED = "ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, yt-promo
 const SHORTS = "ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, yt-shorts-lockup-view-model, ytd-reel-item-renderer";
 const SHORTS_LINKS = 'a[href^="/shorts/"], a[href^="https://www.youtube.com/shorts/"]';
 export const WATCH_LINKS = 'a[href^="/watch?"], a[href^="https://www.youtube.com/watch?"]';
+export const VIDEO_TITLES = '[id="video-title"], a[id="video-title-link"], h3 a';
 const SHELVES = "ytd-reel-shelf-renderer, ytd-rich-shelf-renderer, grid-shelf-view-model, yt-grid-shelf-view-model";
 export const FEED_ELEMENTS = `${CARDS}, ${SHELVES}, ${SHORTS}, ${SHORTS_LINKS}`;
 
@@ -47,7 +48,7 @@ export function findShorts(feed: Element): Set<Element> {
 
 export function extractVideo(card: Element): Video | undefined {
 	if (card.closest(`${EXCLUDED}, [hidden]`) || card.querySelector("yt-promoted-card") || card.matches(SHORTS)) return;
-	const titleNode = card.querySelector('[id="video-title"], a[id="video-title-link"], h3 a');
+	const titleNode = card.querySelector(VIDEO_TITLES);
 	const link = titleNode?.closest<HTMLAnchorElement>("a[href]") ?? card.querySelector<HTMLAnchorElement>(WATCH_LINKS);
 	if (!titleNode || !link || !URL.canParse(link.href)) return;
 

@@ -203,6 +203,7 @@
           <div>
             <h3>Local extension repair</h3>
             <p>The TypeScript extension scans initial and newly loaded cards, follows home and watch navigation, and applies saved settings on both surfaces. The mock build exercises eight-title batches and unavailable responses without using a provider. Automated fixtures cover legacy and modern cards, reused cards, navigation, and popup writes. Live YouTube still needs a signed-in and signed-out smoke test.</p>
+            <p id="metadata-feed-scans">The extension skips feed scans for changes to view counts and other text outside video title elements. In a mock feed, four view-count updates went from four scans to zero. Edits to the recommendation title still updated scoring, and changing a watch link to a Shorts link still updated local filtering.</p>
             <p class="refs"><a href="README.md">Local build instructions</a> <a href="test/extension.test.mjs">Extension fixture tests</a></p>
           </div>
           <div>

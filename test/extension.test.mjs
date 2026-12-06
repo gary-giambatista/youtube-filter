@@ -147,6 +147,45 @@ test("initial cards, late titles, and Shorts work through the built mock extensi
 	assert.ok(doc.querySelector("#shorts.yt-short-filter-on"));
 });
 
+test("metadata edits skip feed scans while title and link edits still update filtering", async (t) => {
+	const { page, requests } = setup(t, "/", `<ytd-browse page-subtype="home">
+		<ytd-rich-item-renderer id="video">
+			<a href="/watch?v=11111111111"><span id="video-title"><b>Outrage headline</b></span></a>
+			<span id="views">100 views</span>
+		</ytd-rich-item-renderer>
+	</ytd-browse>`);
+	const doc = page.document;
+	const card = doc.getElementById("video");
+	await waitFor(() => card.classList.contains("yt-neg-filter-on-medium"));
+	const requestFrame = page.requestAnimationFrame.bind(page);
+	let scans = 0;
+	page.requestAnimationFrame = (callback) => {
+		scans++;
+		return requestFrame(callback);
+	};
+	const views = doc.getElementById("views");
+	for (let index = 0; index < 4; index++) {
+		views.firstChild.data = `${101 + index} views`;
+		views.textContent = `${201 + index} views`;
+		views.title = `${201 + index} views since publishing`;
+		await delay(40);
+	}
+	assert.equal(scans, 0);
+	assert.deepEqual(requests, [["Outrage headline"]]);
+
+	const title = doc.getElementById("video-title");
+	title.firstChild.firstChild.data = "Camera review";
+	await waitFor(() => requests.length === 2 && !card.classList.contains("yt-neg-filter-on-medium"));
+	title.firstChild.textContent = "A cooking guide";
+	await waitFor(() => requests.length === 3);
+	title.title = "Updated outrage headline";
+	await waitFor(() => requests.length === 4 && card.classList.contains("yt-neg-filter-on-medium"));
+	assert.deepEqual(requests.flat(), ["Outrage headline", "Camera review", "A cooking guide", "Updated outrage headline"]);
+	card.querySelector("a").href = "/shorts/fixture";
+	await waitFor(() => card.classList.contains("yt-short-filter-on"));
+	assert.equal(requests.length, 4);
+});
+
 test("navigation, reused cards, and popup writes update the watch sidebar", async (t) => {
 	const { page, requests, openPopup } = setup(t, "/", `<ytd-page-manager>
 		<ytd-browse page-subtype="home">${legacyCard("11111111111", "Home outrage")}</ytd-browse>
