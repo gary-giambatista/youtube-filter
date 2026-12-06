@@ -1,7 +1,8 @@
 import { BATCH_SIZE, CLASSIFY, readDecision, type ClassificationRequest } from "../shared/classification";
 import { BLUR_LEVELS, readSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { initializePilotPagePreview } from "./pilotPagePreview";
-import { extractVideo, feedVideos, FEED_ELEMENTS, findFeed, findShorts, isRecommendationRoute, SURFACES, VIDEO_TITLES, type Video } from "./youtube";
+import { extractVideo, feedVideos, FEED_ELEMENTS, findFeed, findShorts, isRecommendationRoute,
+	recommendationRouteKey, SURFACES, VIDEO_TITLES, type Video } from "./youtube";
 
 declare const __YOUFILTER_MOCK__: boolean;
 declare const __YOUFILTER_PILOT__: boolean;
@@ -38,7 +39,7 @@ function scan() {
 	if (!settings) return;
 
 	const activeFeed = findFeed(location.pathname);
-	const activeRoute = location.pathname + location.search;
+	const activeRoute = recommendationRouteKey(location);
 	const discoveredShorts = settings.shorts && activeFeed ? findShorts(activeFeed) : undefined;
 	pilotPreview?.synchronize(activeFeed, activeRoute, discoveredShorts);
 	if (activeFeed !== feed || activeRoute !== route) {
@@ -94,7 +95,7 @@ async function classify(pending: Set<string>, requestRoute: string) {
 	try {
 		const request: ClassificationRequest = { type: CLASSIFY, titles: Array.from(pending) };
 		const response: unknown = await chrome.runtime.sendMessage(request);
-		if (requestRoute !== location.pathname + location.search) return;
+		if (requestRoute !== recommendationRouteKey(location)) return;
 		for (const [element, card] of batch) {
 			if (cards.get(element) !== card || !feed?.contains(element)) continue;
 			const current = extractVideo(element);
@@ -134,7 +135,7 @@ window.addEventListener("pageshow", scheduleScan);
 
 const observer = new MutationObserver((records) => {
 	if (!isRecommendationRoute(location.pathname) && !feed) return;
-	if (!feed || !feed.isConnected || route !== location.pathname + location.search) {
+	if (!feed || !feed.isConnected || route !== recommendationRouteKey(location)) {
 		scheduleScan();
 		return;
 	}

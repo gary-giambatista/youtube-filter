@@ -6,7 +6,8 @@ import { observePilotAutomaticOptions } from "../shared/pilotAutomaticOptions";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { initializePilotHoverPreview } from "./pilotHoverPreview";
 import { initializePilotThumbnailBlur } from "./pilotThumbnailBlur";
-import { extractVideo, feedCards, findFeed, findShorts, isRecommendationRoute, WATCH_LINKS, type Video } from "./youtube";
+import { extractVideo, feedCards, findFeed, findShorts, isRecommendationRoute,
+	recommendationRouteKey, WATCH_LINKS, type Video } from "./youtube";
 
 type Snapshot = { id: string; cards: { element: Element; video: Video }[] };
 type PreviewCard = { video: Video; effect: PilotPreviewEffect; button?: HTMLButtonElement };
@@ -134,7 +135,7 @@ export function initializePilotPagePreview() {
 			button.type = "button";
 			button.textContent = "Show";
 			button.addEventListener("click", () => {
-				synchronize(findFeed(location.pathname), location.pathname + location.search);
+				synchronize(findFeed(location.pathname), recommendationRouteKey(location));
 				let firstRestored: Element | undefined;
 				for (const [element, card] of displayed) {
 					if (card.effect !== "hide") continue;
@@ -220,7 +221,7 @@ export function initializePilotPagePreview() {
 		button.addEventListener("click", (event) => {
 			event.preventDefault();
 			event.stopPropagation();
-			synchronize(findFeed(location.pathname), location.pathname + location.search);
+			synchronize(findFeed(location.pathname), recommendationRouteKey(location));
 			if (displayed.get(element) !== card) return;
 			reveal(element, card);
 			element.querySelector<HTMLAnchorElement>(WATCH_LINKS)?.focus({ preventScroll: true });
@@ -272,7 +273,7 @@ export function initializePilotPagePreview() {
 
 	function canScoreAutomatically() {
 		return automaticEnabled && !!automaticOptions && !automaticPause && !automaticInFlight && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
-			&& !!activeFeed && activeRoute === location.pathname + location.search;
+			&& !!activeFeed && activeRoute === recommendationRouteKey(location);
 	}
 
 	function scheduleAutomatic() {
@@ -303,7 +304,7 @@ export function initializePilotPagePreview() {
 		automaticBatches++;
 		automaticInFlight = true;
 		const revision = automaticRevision;
-		const isCurrentBatch = () => revision === automaticRevision && activeRoute === location.pathname + location.search
+		const isCurrentBatch = () => revision === automaticRevision && activeRoute === recommendationRouteKey(location)
 			&& activeFeed === findFeed(location.pathname);
 		const fail = (reason: PilotAutomaticFailure["reason"]) => {
 			for (const title of titles) automaticAttempted.delete(title);
@@ -360,7 +361,7 @@ export function initializePilotPagePreview() {
 			clearPreviews();
 		}
 		if (automaticPause !== "preview" || (enabled && !activePreview)) setAutomaticPause(undefined);
-		synchronize(findFeed(location.pathname), location.pathname + location.search);
+		synchronize(findFeed(location.pathname), recommendationRouteKey(location));
 		restoreAutomaticPreview();
 	}
 
@@ -388,7 +389,7 @@ export function initializePilotPagePreview() {
 		if (sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
 		if (type !== PILOT_AUTO_FAILURE && type !== PILOT_COLLECT && type !== PILOT_PREVIEW_CAPTURE && type !== PILOT_PREVIEW_STATE
 			&& type !== PILOT_PREVIEW_CLEAR && type !== PILOT_PREVIEW_APPLY && type !== PILOT_PREVIEW_UPDATE) return;
-		synchronize(findFeed(location.pathname), location.pathname + location.search);
+		synchronize(findFeed(location.pathname), recommendationRouteKey(location));
 		switch (type) {
 			case PILOT_AUTO_FAILURE:
 				sendResponse(automaticFailure());

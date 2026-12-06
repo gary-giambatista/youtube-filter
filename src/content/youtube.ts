@@ -10,11 +10,29 @@ export const WATCH_LINKS = 'a[href^="/watch?"], a[href^="https://www.youtube.com
 export const VIDEO_TITLES = '[id="video-title"], a[id="video-title-link"], h3 a';
 const SHELVES = "ytd-reel-shelf-renderer, ytd-rich-shelf-renderer, grid-shelf-view-model, yt-grid-shelf-view-model";
 export const FEED_ELEMENTS = `${CARDS}, ${SHELVES}, ${SHORTS}, ${SHORTS_LINKS}`;
+const VIDEO_ID = /^[\w-]{11}$/;
+const PLAYBACK_AND_REFERRAL_PARAMS = ["t", "start", "end", "si", "feature", "pp", "ab_channel"];
+let lastWatchRoute: { search: string; key: string } | undefined;
 
 export type Video = { id: string; title: string };
 
 export function isRecommendationRoute(path: string) {
 	return path === "/" || path === "/watch";
+}
+
+export function recommendationRouteKey({ pathname, search }: Pick<Location, "pathname" | "search">) {
+	if (pathname !== "/watch") return pathname + search;
+	if (lastWatchRoute?.search === search) return lastWatchRoute.key;
+
+	const query = new URLSearchParams(search);
+	let key = pathname + search;
+	if (VIDEO_ID.test(query.get("v") ?? "")) {
+		for (const param of PLAYBACK_AND_REFERRAL_PARAMS) query.delete(param);
+		query.sort();
+		key = pathname + "?" + query.toString();
+	}
+	lastWatchRoute = { search, key };
+	return key;
 }
 
 export function findFeed(path: string) {
@@ -57,7 +75,7 @@ export function extractVideo(card: Element, matchingTitles?: ReadonlySet<string>
 	if (!href || !URL.canParse(href)) return;
 	const url = new URL(href);
 	const id = url.searchParams.get("v");
-	if (url.origin !== "https://www.youtube.com" || url.pathname !== "/watch" || !id || !/^[\w-]{11}$/.test(id)) return;
+	if (url.origin !== "https://www.youtube.com" || url.pathname !== "/watch" || !id || !VIDEO_ID.test(id)) return;
 
 	return { id, title };
 }

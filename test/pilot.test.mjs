@@ -781,6 +781,60 @@ test("automatic scrolling scores near cards one batch at a time, preserves revea
 	assert.equal(requests.length, 4);
 });
 
+test("Watch playback and tracking parameters preserve revealed cards and the automatic page budget", async (t) => {
+	const requests = [];
+	const initial = Promise.withResolvers();
+	t.after(initial.resolve);
+	const { page, popup } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		if (requests.length === 1) await initial.promise;
+		return automaticTestResponse(items);
+	}, 66, "/watch?v=123456789ab&list=PLfixture&index=1");
+	const cards = page.document.querySelectorAll("yt-lockup-view-model");
+	cards.forEach(card => placeCard(page, card));
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "watch-page-budget-token";
+	toggle.click();
+	await waitFor(() => requests.length === 1);
+	page.history.replaceState(null, "", "/watch?v=123456789ab&list=PLfixture&index=1&t=10");
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	await new Promise(resolve => page.requestAnimationFrame(resolve));
+	initial.resolve();
+	const blurred = () => page.document.querySelectorAll(".yt-pilot-preview-blur");
+	await waitFor(() => requests.length === 4 && blurred().length === 4);
+	assert.deepEqual(requests.map(batch => batch.length), [16, 16, 16, 16]);
+	cards[0].querySelector(".yt-pilot-preview-show").click();
+	assert.equal(blurred().length, 3);
+
+	page.history.replaceState(null, "", "/watch?si=share-code&index=1&list=PLfixture&v=123456789ab&t=35&feature=shared_link");
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	page.dispatchEvent(new page.Event("scroll"));
+	await delay(300);
+	assert.equal(requests.length, 4);
+	assert.equal(blurred().length, 3);
+	assert.equal(cards[0].classList.contains("yt-pilot-preview-blur"), false);
+
+	const related = page.document.querySelector("#related");
+	const navigate = (url, title) => {
+		page.history.pushState(null, "", url);
+		const card = page.document.createElement("yt-lockup-view-model");
+		card.innerHTML = '<h3><a href="/watch?v=11111111111"></a></h3>';
+		card.querySelector("a").textContent = title;
+		placeCard(page, card);
+		related.replaceChildren(card);
+		page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+		return card;
+	};
+	const playlistCard = navigate("/watch?v=123456789ab&list=PLnext", "Different playlist recommendation");
+	await waitFor(() => playlistCard.classList.contains("yt-pilot-preview-blur"));
+	const videoCard = navigate("/watch?v=abcdefghijk&list=PLnext", "Different video recommendation");
+	await waitFor(() => videoCard.classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests.slice(4), [["Different playlist recommendation"], ["Different video recommendation"]]);
+});
+
 test("automatic batch collection reads titles only near the viewport and prioritizes visible cards", async (t) => {
 	const requests = [];
 	let titleReads = 0;
