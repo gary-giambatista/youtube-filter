@@ -24,9 +24,9 @@ function* availableCardElements(feed: Element | undefined, discoveredShorts?: Re
 	}
 }
 
-function* availableCards(feed: Element | undefined, discoveredShorts?: ReadonlySet<Element>) {
+function* availableCards(feed: Element | undefined, discoveredShorts?: ReadonlySet<Element>, matchingTitles?: ReadonlySet<string>) {
 	for (const element of availableCardElements(feed, discoveredShorts)) {
-		const video = extractVideo(element);
+		const video = extractVideo(element, matchingTitles);
 		if (video) yield { element, video };
 	}
 }
@@ -236,7 +236,7 @@ export function initializePilotPagePreview() {
 			matchesNegativity(score?.negativity, score?.context, threshold)).map(({ title }) => title));
 		const wanted = new Map<Element, Video>();
 		if (flagged.size) {
-			const candidates = preview.automatic ? availableCards(activeFeed, discoveredShorts) : preview.snapshot.cards;
+			const candidates = preview.automatic ? availableCards(activeFeed, discoveredShorts, flagged) : preview.snapshot.cards;
 			for (const { element, video } of candidates) {
 				if (flagged.has(video.title) && !revealed.has(video.id) && (preview.automatic || stillMatches(element, video))) {
 					wanted.set(element, video);

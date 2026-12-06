@@ -812,6 +812,32 @@ test("automatic batch collection reads titles only near the viewport and priorit
 	});
 	assert.equal(requests.length, 1);
 
+	await delay(200);
+	const canParse = page.URL.canParse.bind(page.URL);
+	let linksChecked = 0;
+	let linksCheckedInFrame;
+	page.URL.canParse = (url, base) => {
+		if (url.startsWith("https://www.youtube.com/watch?")) linksChecked++;
+		return canParse(url, base);
+	};
+	const requestFrame = page.requestAnimationFrame.bind(page);
+	page.requestAnimationFrame = (callback) => requestFrame((time) => {
+		const before = linksChecked;
+		callback(time);
+		if (linksChecked > before) linksCheckedInFrame ??= linksChecked - before;
+	});
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	await waitFor(() => linksCheckedInFrame !== undefined);
+	assert.equal(linksCheckedInFrame, 1);
+
+	const duplicate = cards[1].querySelector("a");
+	duplicate.textContent = "Pilot title 68";
+	await waitFor(() => cards[1].classList.contains("yt-pilot-preview-blur"));
+	duplicate.href = "/redirect?event=fixture";
+	await waitFor(() => !cards[1].classList.contains("yt-pilot-preview-blur"));
+	assert.equal(cards[68].classList.contains("yt-pilot-preview-blur"), true);
+	assert.equal(requests.length, 1);
+
 	placeCard(page, cards[0]);
 	page.dispatchEvent(new page.Event("scroll"));
 	await waitFor(() => cards[0].classList.contains("yt-pilot-preview-blur"));

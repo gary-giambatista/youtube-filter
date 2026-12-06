@@ -46,18 +46,20 @@ export function findShorts(feed: Element): Set<Element> {
 	return elements;
 }
 
-export function extractVideo(card: Element): Video | undefined {
+export function extractVideo(card: Element, matchingTitles?: ReadonlySet<string>): Video | undefined {
 	if (card.closest(`${EXCLUDED}, [hidden]`) || card.querySelector("yt-promoted-card") || card.matches(SHORTS)) return;
 	const titleNode = card.querySelector(VIDEO_TITLES);
-	const link = titleNode?.closest<HTMLAnchorElement>("a[href]") ?? card.querySelector<HTMLAnchorElement>(WATCH_LINKS);
-	if (!titleNode || !link || !URL.canParse(link.href)) return;
+	const title = titleNode?.getAttribute("title")?.trim() || titleNode?.textContent?.trim();
+	if (!title || title.length > 500 || (matchingTitles && !matchingTitles.has(title))) return;
 
-	const url = new URL(link.href);
+	const link = titleNode?.closest<HTMLAnchorElement>("a[href]") ?? card.querySelector<HTMLAnchorElement>(WATCH_LINKS);
+	const href = link?.href;
+	if (!href || !URL.canParse(href)) return;
+	const url = new URL(href);
 	const id = url.searchParams.get("v");
 	if (url.origin !== "https://www.youtube.com" || url.pathname !== "/watch" || !id || !/^[\w-]{11}$/.test(id)) return;
 
-	const title = titleNode.getAttribute("title")?.trim() || titleNode.textContent?.trim();
-	if (title && title.length <= 500) return { id, title };
+	return { id, title };
 }
 
 export function* feedCards(feed: Element) {
