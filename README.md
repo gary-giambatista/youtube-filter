@@ -73,7 +73,7 @@ Open **Filter settings** to select Weak, Normal, or Strong under **Match strengt
 
 Use **Show this video** to reveal a blurred card. Use **Show** next to the hidden count to restore hidden cards. **Disable in this tab** clears automatic filtering and stops queued batches from sharing titles. Requests already sent may finish, and the extension can reuse their cached scores if you re-enable filtering. The page's four-batch limit survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
 
-On a watch page, changing the playback timestamp or known share parameters preserves revealed cards and the remaining scoring allowance. Moving to a different video or playlist starts a new page allowance.
+On a watch page, changing the playback timestamp or known share parameters preserves revealed cards and the remaining scoring allowance. Moving to a different video or playlist starts a new page allowance and skips any batch still waiting to send from the previous page.
 
 Use a separate tab with automatic filtering off when collecting fresh blind labels. Titles scored by the automatic pilot are excluded from Blind review exports. The pilot tracks its automatic batches and manual scoring clicks separately in **Scoring metrics**.
 

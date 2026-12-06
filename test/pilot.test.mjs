@@ -284,7 +284,7 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	assert.match(popup.querySelector("#pilot-auto-disclosure").textContent, /64 recommendation titles.*local YouFilter scoring server and TypeSafe/);
 	popup.querySelector("#pilot-auto").open = true;
 	assert.equal(requests.length, 0);
-	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["No consent"] }, {
+	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, batchId: "fixture", titles: ["No consent"] }, {
 		id: extensionId, url: page.location.href, tab: { id: 1 }, frameId: 0,
 	}), null);
 	popup.querySelector("#pilot-token").value = "automatic-test-token";
@@ -295,10 +295,10 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	assert.equal(requests.length, 1);
 	assert.equal(requests[0].length, 16);
 	assert.match(blurred()[0].textContent, /Pilot title 0/);
-	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["Different tab"] }, {
+	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, batchId: "fixture", titles: ["Different tab"] }, {
 		id: extensionId, url: page.location.href, tab: { id: 2 }, frameId: 0,
 	}), null);
-	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["Subframe"] }, {
+	assert.equal(await backgroundPort.send({ type: PILOT_AUTO_SCORE, batchId: "fixture", titles: ["Subframe"] }, {
 		id: extensionId, url: page.location.href, tab: { id: 1 }, frameId: 1,
 	}), undefined);
 	blurred()[0].querySelector("button").click();
@@ -706,6 +706,47 @@ test("disabling automatic filtering before the Worker request is sent stops a qu
 	assert.equal(metrics?.automaticBatches, 1);
 	assert.equal(metrics.workerRequests, 0);
 	assert.equal(requests, 0);
+});
+
+test("a queued automatic batch sends no titles after the tab navigates to a different video", async (t) => {
+	const requests = [];
+	const gate = Promise.withResolvers();
+	t.after(gate.resolve);
+	const { page, popup, session } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		return automaticTestResponse(items);
+	}, 2, "/watch?v=123456789ab");
+	page.document.querySelectorAll("yt-lockup-view-model").forEach(card => placeCard(page, card));
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	let queued = false;
+	const readSession = session.get;
+	session.get = async (key) => {
+		if (key === PILOT_COOLDOWN_KEY) {
+			queued = true;
+			await gate.promise;
+		}
+		return readSession(key);
+	};
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "watch-queued-route-token";
+	toggle.click();
+	await waitFor(() => queued);
+	assert.deepEqual(requests, []);
+
+	page.history.pushState({}, "", "/watch?v=abcdefghijk");
+	const feed = page.document.querySelector("#related");
+	feed.innerHTML = '<yt-lockup-view-model><h3><a href="/watch?v=11111111111">New Watch recommendation</a></h3></yt-lockup-view-model>';
+	const card = feed.querySelector("yt-lockup-view-model");
+	placeCard(page, card);
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	gate.resolve();
+
+	await waitFor(() => card.classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests, [["New Watch recommendation"]]);
+	const { automaticBatches, workerRequests, titlesSent } = (await session.get())[PILOT_METRICS_KEY];
+	assert.deepEqual({ automaticBatches, workerRequests, titlesSent }, { automaticBatches: 2, workerRequests: 1, titlesSent: 1 });
 });
 
 test("automatic scrolling scores near cards one batch at a time, preserves reveals, and caps work on the page", async (t) => {
@@ -1422,7 +1463,7 @@ test("a queued automatic batch honors consent revoked while waiting for a shared
 	};
 	const first = backgroundPort.send({ type: PILOT_SCORE, titles: ["Shared title"], token }, popupSender);
 	await waitFor(() => sent.length === 1);
-	const automatic = backgroundPort.send({ type: PILOT_AUTO_SCORE, titles: ["Shared title", "Queued title"] },
+	const automatic = backgroundPort.send({ type: PILOT_AUTO_SCORE, batchId: "fixture", titles: ["Shared title", "Queued title"] },
 		{ id: extensionId, url: "https://www.youtube.com/", tab: { id: 1 }, frameId: 0 });
 	await waitFor(() => grantReceived);
 	await session.remove(grantKey);

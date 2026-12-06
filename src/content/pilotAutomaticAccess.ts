@@ -1,4 +1,4 @@
-import { isPilotToken, PILOT_AUTO_CHANGED, PILOT_AUTO_SCORE, PILOT_AUTO_SET, PILOT_AUTO_STATE,
+import { isPilotToken, PILOT_AUTO_CHANGED, PILOT_AUTO_CONFIRM, PILOT_AUTO_SCORE, PILOT_AUTO_SET, PILOT_AUTO_STATE,
 	PILOT_TOKEN_KEY, readPilotTitles, type PilotResponse } from "../shared/pilot";
 import { rememberScoredTitles } from "../shared/pilotReviewStorage";
 import { isRecommendationRoute } from "./youtube";
@@ -44,11 +44,16 @@ export function initializePilotAutomaticAccess(score: (
 		return null;
 	}
 
-	async function scorePage(tabId: number, titles: string[]) {
+	async function scorePage(tabId: number, batchId: string, titles: string[]) {
 		const grant = await readGrant(tabId);
 		if (!grant) return null;
 		const hasConsent = async () => (await readGrant(tabId))?.id === grant.id;
-		const result = await score(titles, grant.token, hasConsent);
+		const authorizeUpload = async () => {
+			const stillRequested = await chrome.tabs.sendMessage(tabId, { type: PILOT_AUTO_CONFIRM, batchId }, { frameId: 0 })
+				.catch(() => false);
+			return stillRequested === true && await hasConsent();
+		};
+		const result = await score(titles, grant.token, authorizeUpload);
 		if (!await hasConsent()) return null;
 		if ("rows" in result) {
 			await rememberScoredTitles(result.rows.flatMap(({ title, score }) => score ? [title] : []));
@@ -73,10 +78,10 @@ export function initializePilotAutomaticAccess(score: (
 			return true;
 		}
 		if (message.type === PILOT_AUTO_SCORE && !popup && sender.url && isRecommendationRoute(new URL(sender.url).pathname)
-			&& "titles" in message) {
+			&& "titles" in message && "batchId" in message && typeof message.batchId === "string") {
 			const titles = readPilotTitles(message.titles);
 			if (!titles?.length) return;
-			void scorePage(tabId, titles).catch(() => null).then(reply);
+			void scorePage(tabId, message.batchId, titles).catch(() => null).then(reply);
 			return true;
 		}
 	});

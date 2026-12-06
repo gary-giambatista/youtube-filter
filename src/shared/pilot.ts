@@ -15,6 +15,7 @@ export const PILOT_AUTO_STATE = "youfilterPilotAutoState";
 export const PILOT_AUTO_SET = "youfilterPilotAutoSet";
 export const PILOT_AUTO_CHANGED = "youfilterPilotAutoChanged";
 export const PILOT_AUTO_SCORE = "youfilterPilotAutoScore";
+export const PILOT_AUTO_CONFIRM = "youfilterPilotAutoConfirm";
 export const PILOT_AUTO_FAILURE = "youfilterPilotAutoFailure";
 export const PILOT_AUTO_STRENGTH_KEY = "youfilterPilotAutoStrength";
 export const PILOT_PREVIEW_CAPTURE = "youfilterPilotPreviewCapture";

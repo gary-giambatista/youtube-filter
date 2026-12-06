@@ -1,4 +1,4 @@
-import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_FAILURE, PILOT_AUTO_SCORE, PILOT_AUTO_STATE,
+import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_CONFIRM, PILOT_AUTO_FAILURE, PILOT_AUTO_SCORE, PILOT_AUTO_STATE,
 	PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotCooldown, readPilotPreviewOptions, readPilotPreviewRows,
 	type PilotAutomaticFailure, type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState } from "../shared/pilot";
@@ -80,7 +80,7 @@ export function initializePilotPagePreview() {
 	let automaticEnabled = false;
 	let automaticPause: PilotAutomaticFailure["reason"] | "preview" | undefined;
 	let automaticTimer: number | undefined;
-	let automaticInFlight = false;
+	let automaticBatch: { id: string; isCurrent: () => boolean } | undefined;
 	let automaticBatches = 0;
 	let automaticRetryAt = 0;
 	let automaticPreview: ActivePreview | undefined;
@@ -272,7 +272,7 @@ export function initializePilotPagePreview() {
 	}
 
 	function canScoreAutomatically() {
-		return automaticEnabled && !!automaticOptions && !automaticPause && !automaticInFlight && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
+		return automaticEnabled && !!automaticOptions && !automaticPause && !automaticBatch && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
 			&& !!activeFeed && activeRoute === recommendationRouteKey(location);
 	}
 
@@ -302,15 +302,16 @@ export function initializePilotPagePreview() {
 		const titles = collectAutomaticTitles(activeFeed, automaticAttempted, revealed);
 		if (!titles.length) return;
 		automaticBatches++;
-		automaticInFlight = true;
 		const revision = automaticRevision;
 		const isCurrentBatch = () => revision === automaticRevision && activeRoute === recommendationRouteKey(location)
 			&& activeFeed === findFeed(location.pathname);
+		const batchId = crypto.randomUUID();
+		automaticBatch = { id: batchId, isCurrent: isCurrentBatch };
 		const fail = (reason: PilotAutomaticFailure["reason"]) => {
 			for (const title of titles) automaticAttempted.delete(title);
 			setAutomaticPause(reason);
 		};
-		void chrome.runtime.sendMessage({ type: PILOT_AUTO_SCORE, titles }).then((result: unknown) => {
+		void chrome.runtime.sendMessage({ type: PILOT_AUTO_SCORE, batchId, titles }).then((result: unknown) => {
 			if (!isCurrentBatch()) return;
 			if (!result || typeof result !== "object" || !("rows" in result)) {
 				fail(result && typeof result === "object" && "error" in result && result.error === "token" ? "token" : "unavailable");
@@ -340,7 +341,7 @@ export function initializePilotPagePreview() {
 		}).catch(() => {
 			if (isCurrentBatch()) fail("unavailable");
 		}).finally(() => {
-			automaticInFlight = false;
+			automaticBatch = undefined;
 			scheduleAutomatic();
 		});
 	}
@@ -384,6 +385,10 @@ export function initializePilotPagePreview() {
 			const supported = isRecommendationRoute(location.pathname);
 			setAutomatic(message.enabled && supported);
 			sendResponse(supported || !message.enabled);
+			return;
+		}
+		if (type === PILOT_AUTO_CONFIRM && !sender.tab && message && typeof message === "object" && "batchId" in message) {
+			sendResponse(Boolean(automaticEnabled && automaticBatch && automaticBatch.id === message.batchId && automaticBatch.isCurrent()));
 			return;
 		}
 		if (sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
