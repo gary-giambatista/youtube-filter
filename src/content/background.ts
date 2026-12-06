@@ -13,7 +13,14 @@ declare const __YOUFILTER_PILOT_ORIGIN__: string;
 const PILOT_SCORE_URL = __YOUFILTER_PILOT_ORIGIN__ + PILOT_SCORE_PATH;
 let pilotCooldown: Promise<PilotCooldown | undefined> | undefined;
 let pilotMetricsWrite = Promise.resolve();
-const activePilotScores = new Map<string, Map<string, Promise<PilotResponse>>>();
+type PilotScoreScope = {
+	cacheKey: string;
+	pending: Map<string, Promise<PilotResponse>>;
+	callers: number;
+	revision: number;
+	cacheReset?: Promise<void>;
+};
+const activePilotScores = new Map<string, PilotScoreScope>();
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
 	if (!isClassificationRequest(message)) return;
@@ -76,43 +83,56 @@ async function scoreAndRecordPilotTitles(titles: string[], token: string, hasCon
 
 async function scorePilotTitles(titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
 	const scope = await pilotScoreCacheScope(PILOT_SCORE_URL, token);
-	while (true) {
-		const active = activePilotScores.get(scope) ?? new Map<string, Promise<PilotResponse>>();
-		const overlaps = new Set(titles.flatMap((title) => {
-			const pending = active.get(title);
-			return pending ? [pending] : [];
-		}));
-		if (overlaps.size) {
-			await Promise.allSettled(overlaps);
-			continue;
-		}
+	const active = activePilotScores.get(scope) ?? { cacheKey: scope, pending: new Map(), callers: 0, revision: 0 };
+	activePilotScores.set(scope, active);
+	active.callers++;
+	const revision = active.revision;
+	try {
+		while (active.revision === revision) {
+			const overlaps = new Set(titles.flatMap((title) => {
+				const pending = active.pending.get(title);
+				return pending ? [pending] : [];
+			}));
+			if (overlaps.size) {
+				await Promise.allSettled(overlaps);
+				continue;
+			}
 
-		// Hold the titles through the cache write so queued callers read the new scores.
-		const scoring = scoreCachedPilotTitles(scope, titles, token, metrics, hasConsent).finally(() => {
-			for (const title of titles) active.delete(title);
-			if (!active.size) activePilotScores.delete(scope);
-		});
-		for (const title of titles) active.set(title, scoring);
-		activePilotScores.set(scope, active);
-		return scoring;
+			// Hold the titles through the cache write so queued callers read the new scores.
+			const scoring = scoreCachedPilotTitles(active, revision, titles, token, metrics, hasConsent).finally(() => {
+				for (const title of titles) active.pending.delete(title);
+			});
+			for (const title of titles) active.pending.set(title, scoring);
+			return await scoring;
+		}
+		return { error: "token" };
+	} finally {
+		if (--active.callers === 0) activePilotScores.delete(scope);
 	}
 }
 
-async function scoreCachedPilotTitles(scope: string, titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
-	const cache = await openPilotScoreCache(scope, titles);
+async function scoreCachedPilotTitles(active: PilotScoreScope, revision: number, titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
+	const isCurrent = () => active.revision === revision;
+	if (active.cacheReset) await active.cacheReset;
+	const cache = await openPilotScoreCache(active.cacheKey, titles);
+	if (!isCurrent()) return { error: "token" };
 	const cachedCount = cache.scores.size;
 	const missing = titles.filter((title) => !cache.scores.has(title));
 	let cooldown: PilotCooldown | undefined;
 	if (missing.length) {
-		const result = await requestPilotScores(missing, token, metrics, hasConsent);
+		const result = await requestPilotScores(missing, token, metrics, isCurrent, hasConsent);
+		if (!isCurrent()) return { error: "token" };
 		if (result && "error" in result) {
-			await cache.clear();
+			active.revision++;
+			active.cacheReset = cache.clear();
+			await active.cacheReset;
 			return result;
 		}
 		if (result && "retryAt" in result) {
 			cooldown = result;
 		} else if (result) {
 			await cache.save(result.rows);
+			if (!isCurrent()) return { error: "token" };
 			for (const { title, score } of result.rows) {
 				if (score) cache.scores.set(title, score);
 			}
@@ -125,7 +145,7 @@ async function scoreCachedPilotTitles(scope: string, titles: string[], token: st
 
 type WorkerResult = { rows: PilotRow[]; inputTokens?: number } | PilotCooldown | { error: "token" };
 
-async function requestPilotScores(titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<WorkerResult | undefined> {
+async function requestPilotScores(titles: string[], token: string, metrics: PilotMetrics, isCurrent: () => boolean, hasConsent?: () => Promise<boolean>): Promise<WorkerResult | undefined> {
 	const cooldown = await currentPilotCooldown();
 	if (cooldown && cooldown.retryAt > Date.now()) {
 		metrics.cooldownSkips = 1;
@@ -133,6 +153,7 @@ async function requestPilotScores(titles: string[], token: string, metrics: Pilo
 	}
 	// Automatic scoring may have been disabled while waiting on the cache or cooldown.
 	if (hasConsent && !await hasConsent()) return;
+	if (!isCurrent()) return;
 
 	const items = titles.map((title, index) => ({ id: `t${index + 1}`, title }));
 	metrics.workerRequests = 1;

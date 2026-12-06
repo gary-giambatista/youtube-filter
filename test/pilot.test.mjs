@@ -1193,6 +1193,49 @@ test("pilot cache preserves hits during an outage and clears them after token re
 	assert.match(popup.querySelector("#pilot-metrics-values").textContent, /Reported Jev input tokens—/);
 });
 
+test("a delayed score cannot restore a cache after the same token was rejected", async (t) => {
+	const originalToken = "fixture-old-pilot-token";
+	const replacementToken = "fixture-new-pilot-token";
+	const delayedResponse = Promise.withResolvers();
+	t.after(delayedResponse.resolve);
+	const requests = [];
+	const { backgroundPort, session } = setup(t, async (_url, { headers, body }) => {
+		const { items } = JSON.parse(body);
+		const [{ title }] = items;
+		const token = headers.Authorization;
+		requests.push({ title, token });
+		if (title === "Reject this request") return new Response(null, { status: 401 });
+		const original = token === `Bearer ${originalToken}`;
+		if (original && title === "Pending title") await delayedResponse.promise;
+		return Response.json({
+			model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC,
+			results: items.map(({ id }) => ({
+				id, status: "ok", negativeProbability: original ? 0.96 : 0.20, contextProbability: 0.15,
+			})),
+		});
+	}, 0);
+	const request = (title, token = originalToken) => backgroundPort.send({ type: PILOT_SCORE, titles: [title], token }, popupSender);
+	await request("Earlier cached title");
+	const inFlight = request("Pending title");
+	await waitFor(() => requests.length === 2);
+	assert.deepEqual(await request("Reject this request"), { error: "token" });
+	assert.equal((await session.get()).pilotScoreCacheV1, undefined);
+
+	const replacement = await request("Pending title", replacementToken);
+	assert.equal(replacement.rows[0].score.negativity, 0.20);
+	delayedResponse.resolve();
+	assert.deepEqual(await inFlight, { error: "token" });
+	const cached = await request("Pending title", replacementToken);
+	assert.equal(cached.cachedCount, 1);
+	assert.deepEqual(cached.rows, replacement.rows);
+	assert.equal(requests.length, 4);
+
+	const authorizedAgain = await request("Earlier cached title");
+	assert.equal(authorizedAgain.cachedCount, 0);
+	assert.equal(authorizedAgain.rows[0].score.negativity, 0.96);
+	assert.equal(requests.length, 5);
+});
+
 test("rate-limited scoring keeps cached scores and skips network calls until the pause expires", async (t) => {
 	const token = "rate-limit-test-token";
 	const requests = [];

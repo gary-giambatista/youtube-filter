@@ -73,7 +73,7 @@ Use **Show this video** to reveal a blurred card. Use **Show** next to the hidde
 
 Use a separate tab with automatic filtering off when collecting fresh blind labels. Titles scored by the automatic pilot are excluded from Blind review exports. The pilot tracks its automatic batches and manual scoring clicks separately in **Scoring metrics**.
 
-An all-cache request uses the existing scores locally. Token revocation takes effect on the next Worker request or when the cached scores expire.
+An all-cache request uses the existing scores locally. When the Worker rejects a token, the extension clears its cache and ignores earlier responses that arrive afterward for the same credential. If you only use cached scores, they expire after five minutes.
 
 When TypeSafe rate-limits scoring or reports overload, the pilot honors the Worker's `Retry-After` and shows how long to wait. The Worker supplies a three-second pause when TypeSafe omits a usable delay. The pause survives reopening the popup and restarting the extension worker. Cached scores remain available during the pause, and the next scoring click after it expires can request the missing scores.
 
