@@ -585,6 +585,44 @@ test("automatic scoring pauses on a batch with no usable scores and retries thos
 	assert.equal(retry.hidden, true);
 });
 
+test("automatic scoring keeps cached results and pauses when none of the remaining titles get a score", async (t) => {
+	const token = "partial-cache-fixture-token";
+	const requests = [];
+	const { page, popup, session, backgroundPort } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		if (requests.length !== 2) return automaticTestResponse(items);
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, inputTokens: 100,
+			results: items.map(({ id }) => ({ id, status: "unavailable" })) });
+	}, 18);
+	await backgroundPort.send({ type: PILOT_SCORE, titles: ["Pilot title 0"], token }, popupSender);
+	const cards = page.document.querySelectorAll("ytd-rich-item-renderer");
+	cards.forEach(card => placeCard(page, card));
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	const retry = popup.querySelector("#pilot-auto-retry");
+	const status = popup.querySelector("#pilot-auto-status");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = token;
+	toggle.click();
+	await waitFor(() => cards[0].classList.contains("yt-pilot-preview-blur"));
+	page.dispatchEvent(new page.Event("scroll"));
+	await delay(225);
+	assert.deepEqual(requests.map(batch => batch.length), [1, 15]);
+	assert.equal(page.document.querySelectorAll(".yt-pilot-preview-blur").length, 1);
+	assert.match(status.textContent, /Automatic scoring paused/);
+	assert.equal(retry.hidden, false);
+	const { cacheHits, inputTokens, unavailableScores } = (await session.get())[PILOT_METRICS_KEY];
+	assert.deepEqual({ cacheHits, inputTokens, unavailableScores }, { cacheHits: 1, inputTokens: 100, unavailableScores: 15 });
+
+	retry.click();
+	await waitFor(() => requests.length === 4 && cards[17].classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests[2], [...requests[1], "Pilot title 16"]);
+	assert.deepEqual(requests[3], ["Pilot title 17"]);
+	assert.equal(cards[0].classList.contains("yt-pilot-preview-blur"), true);
+	assert.equal(retry.hidden, true);
+});
+
 test("automatic retries stop when the page reaches its batch limit", async (t) => {
 	let requests = 0;
 	const { page, popup } = setup(t, async () => {

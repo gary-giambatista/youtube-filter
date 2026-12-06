@@ -79,7 +79,7 @@ When TypeSafe rate-limits scoring or reports overload, the pilot honors the Work
 
 When the hosted allowance runs out, the popup identifies the daily limit and shows the reset time in your local time zone. The notice also appears when automatic scoring hits the limit.
 
-If an automatic batch fails or returns zero usable scores, the pilot pauses and the popup shows the reason. Update the token if needed, then choose **Retry automatic scoring** to try the visible unscored titles again. Scored cards stay filtered, and retries count against the page's four-batch limit. A Worker cooldown still controls when automatic scoring can resume.
+If an automatic batch fails or the Worker returns no scores for the uncached titles it received, the pilot pauses and the popup shows the reason. Update the token if needed, then choose **Retry automatic scoring** to try the visible unscored titles again. Cards with cached or newly completed scores stay filtered, and retries count against the page's four-batch limit. A Worker cooldown still controls when automatic scoring can resume.
 
 Open **Scoring metrics** in the pilot popup to compare titles checked, cache hits, titles sent, and Worker requests attempted. The totals also show unavailable scores, cooldowns, request failures, and average browser-to-Worker request time. Jev input tokens are totaled only for responses that include usage. The panel shows how many requests reported it. Metrics are session totals stored on this device and contain counts and durations. They reset when Chrome restarts or the extension reloads.
 

@@ -312,18 +312,13 @@ export function initializePilotPagePreview() {
 			}
 			const cooldown = readPilotCooldown(result);
 			const scored = rows.filter(({ score }) => score !== undefined);
-			if (!scored.length && !cooldown) {
-				fail("unavailable");
-				return;
-			}
+			const noNewScores = !scored.length || ("cachedCount" in result && result.cachedCount === scored.length);
+			const shouldPause = !cooldown && scored.length < titles.length && noNewScores;
+			const attempted = cooldown || shouldPause ? scored.map(({ title }) => title) : titles;
 			// Only remember titles handled by the current feed and consent state.
-			for (const title of titles) automaticAttempted.add(title);
-			if (cooldown) {
-				automaticRetryAt = cooldown.retryAt;
-				for (const { title, score } of rows) {
-					if (!score) automaticAttempted.delete(title);
-				}
-			}
+			for (const title of attempted) automaticAttempted.add(title);
+			if (cooldown) automaticRetryAt = cooldown.retryAt;
+			if (shouldPause) setAutomaticPause("unavailable");
 			if (!scored.length || !automaticOptions) return;
 			automaticPreview ??= { snapshot: { id: crypto.randomUUID(), cards: [] }, rows: [],
 				options: automaticOptions, simulated: false, automatic: true };
