@@ -871,10 +871,38 @@ test("pilot hover modes cover the matching detached player and keep clear previe
 	apply.click();
 	await waitFor(() => flagged.classList.contains("yt-pilot-preview-blur"));
 	hover(flagged);
-	page.document.body.append(external, unrelated, main);
+	const overlay = page.document.createElement("div");
+	overlay.append(external);
+	page.document.body.append(overlay, unrelated, main);
 	await waitFor(() => external.classList.contains("yt-pilot-hover-blur"));
 	assert.equal(unrelated.classList.contains("yt-pilot-hover-blur"), false);
 	assert.equal(player.classList.contains("yt-pilot-hover-blur"), false);
+
+	await delay(60);
+	const queryPlayers = page.document.querySelectorAll.bind(page.document);
+	let playerScans = 0;
+	page.document.querySelectorAll = (selector) => {
+		if (selector.startsWith("ytd-video-preview, video-preview-container")) playerScans++;
+		return queryPlayers(selector);
+	};
+	for (let update = 0; update < 4; update++) {
+		const notice = page.document.createElement("div");
+		notice.textContent = "Fixture page notice";
+		page.document.body.append(notice);
+		await delay(40);
+		notice.remove();
+		await delay(40);
+	}
+	assert.equal(playerScans, 0);
+	overlay.hidden = true;
+	await waitFor(() => !external.classList.contains("yt-pilot-hover-blur"));
+	overlay.hidden = false;
+	await waitFor(() => external.classList.contains("yt-pilot-hover-blur"));
+	overlay.remove();
+	await waitFor(() => !external.classList.contains("yt-pilot-hover-blur"));
+	page.document.body.append(overlay);
+	await waitFor(() => external.classList.contains("yt-pilot-hover-blur"));
+
 	hover(external);
 	assert.equal(external.classList.contains("yt-pilot-hover-blur"), true);
 	hover(kept);
@@ -907,7 +935,11 @@ test("blur covers the thumbnail even when an unrecognized player sits outside th
 	const [flagged, , kept] = page.document.querySelectorAll("ytd-rich-item-renderer");
 	const thumbnail = page.document.createElement("yt-thumbnail-view-model");
 	let position = new page.DOMRect(20, 70, 240, 130);
-	thumbnail.getBoundingClientRect = () => position;
+	let thumbnailReads = 0;
+	thumbnail.getBoundingClientRect = () => {
+		thumbnailReads++;
+		return position;
+	};
 	flagged.prepend(thumbnail);
 	const header = page.document.createElement("ytd-masthead");
 	header.getBoundingClientRect = () => new page.DOMRect(0, 0, 900, 45);
@@ -933,8 +965,10 @@ test("blur covers the thumbnail even when an unrecognized player sits outside th
 	position = new page.DOMRect(20, 20, 240, 130);
 	const reveal = flagged.querySelector(".yt-pilot-preview-show");
 	reveal.getBoundingClientRect = () => new page.DOMRect(28, 117, 110, 28);
+	const beforeScroll = thumbnailReads;
 	page.document.dispatchEvent(new page.Event("scroll"));
 	await waitFor(() => cover()?.style.top === "45px");
+	assert.equal(thumbnailReads - beforeScroll, 1);
 	assert.equal(cover().style.height, "105px");
 	assert.match(cover().getAttribute("style"), /clip-path:polygon\(evenodd/);
 

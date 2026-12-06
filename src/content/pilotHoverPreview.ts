@@ -24,6 +24,10 @@ function overlapsCard(player: DOMRect, card: DOMRect) {
 	return width * height >= smallerArea * 0.5;
 }
 
+function containsPreviewPlayer(node: Node) {
+	return node instanceof Element && (node.matches(PLAYERS) || node.querySelector(PLAYERS) !== null);
+}
+
 export function initializePilotHoverPreview(blurredVideo: (card: Element) => Video | undefined) {
 	let hovered: Element | undefined;
 	let mode: PilotHoverMode = "blur";
@@ -85,11 +89,16 @@ export function initializePilotHoverPreview(blurredVideo: (card: Element) => Vid
 		markPlayers(next);
 	}
 
+	function affectsPreview({ type, target, addedNodes, removedNodes }: MutationRecord) {
+		if (target instanceof Element) {
+			if (hovered?.contains(target) || marks.has(target) || target.closest(PLAYERS)) return true;
+			if (type === "attributes") return target.contains(hovered ?? null) || containsPreviewPlayer(target);
+		}
+		return [...addedNodes, ...removedNodes].some((node) => node.contains(hovered ?? null) || containsPreviewPlayer(node));
+	}
+
 	const observer = new MutationObserver((records) => {
-		const relevant = (node: Node) => node instanceof Element
-			&& (hovered?.contains(node) || node.closest(PLAYERS) || node.querySelector(PLAYERS));
-		if (frame !== undefined || !records.some(({ target, addedNodes, removedNodes }) =>
-			relevant(target) || [...addedNodes, ...removedNodes].some(relevant))) return;
+		if (frame !== undefined || !records.some(affectsPreview)) return;
 		frame = requestAnimationFrame(() => {
 			frame = undefined;
 			refresh();

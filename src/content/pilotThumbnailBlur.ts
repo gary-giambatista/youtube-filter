@@ -1,6 +1,14 @@
 const THUMBNAILS = "yt-thumbnail-view-model, ytd-thumbnail, #thumbnail, .ytLockupViewModelContentImage";
 const STICKY_HEADERS = "ytd-masthead, #masthead-container, #chips-wrapper";
 
+function visibleThumbnail(card: Element) {
+	if (!card.isConnected) return;
+	for (const thumbnail of card.querySelectorAll<HTMLElement>(THUMBNAILS)) {
+		const rect = thumbnail.getBoundingClientRect();
+		if (rect.width > 0 && rect.height > 0) return { thumbnail, rect };
+	}
+}
+
 export function initializePilotThumbnailBlur() {
 	const cards = new Set<Element>();
 	const covers = new Map<Element, HTMLDivElement>();
@@ -18,15 +26,12 @@ export function initializePilotThumbnailBlur() {
 		const headers = [...document.querySelectorAll(STICKY_HEADERS)]
 			.map((element) => element.getBoundingClientRect()).sort((a, b) => a.top - b.top);
 		for (const card of cards) {
-			const thumbnail = [...card.querySelectorAll<HTMLElement>(THUMBNAILS)].find((element) => {
-				const rect = element.getBoundingClientRect();
-				return rect.width > 0 && rect.height > 0;
-			});
-			if (!thumbnail || !card.isConnected) {
+			const visible = visibleThumbnail(card);
+			if (!visible) {
 				clearCover(card);
 				continue;
 			}
-			const rect = thumbnail.getBoundingClientRect();
+			const { thumbnail, rect } = visible;
 			const left = Math.max(0, rect.left);
 			const right = Math.min(window.innerWidth, rect.right);
 			let top = Math.max(0, rect.top);
