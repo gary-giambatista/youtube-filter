@@ -67,6 +67,8 @@ For blurred cards, choose **Blur** or **Show normally** under **Hover previews o
 
 In a pilot build, open a YouTube Home or watch page. In the **Negativity filtering** panel, read the disclosure and enter the token under **Pilot access** if needed. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. Cards with unavailable scores stay visible.
 
+If Home shows no recommendations, open a watch page in the same tab. The pilot starts when recommendations are available and uses the tab’s existing consent.
+
 Open **Filter settings** to select Weak, Normal, or Strong under **Match strength**. Choose **Blur** or **Hide completely** under **Flagged cards**. For blurred cards, choose **Blur** or **Show normally** for hover previews. The defaults are Normal strength and blur for cards and previews. The pilot saves these choices on the device and reapplies existing scores locally when they change. Revealed cards stay visible for the page. Each tab still needs its own opt-in.
 
 Use **Show this video** to reveal a blurred card. Use **Show** next to the hidden count to restore hidden cards. **Disable in this tab** clears automatic filtering and stops queued batches from sharing titles. Requests already sent may finish, and the extension can reuse their cached scores if you re-enable filtering. The page's four-batch limit survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
