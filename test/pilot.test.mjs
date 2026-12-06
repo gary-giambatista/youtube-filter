@@ -523,11 +523,13 @@ test("automatic retries stop when the page reaches its batch limit", async (t) =
 	assert.equal(toggle.textContent, "Disable in this tab");
 });
 
-test("disabling automatic filtering discards pending scores", async (t) => {
+test("disabling automatic filtering ignores pending scores and re-enabling reuses them from the cache", async (t) => {
 	let pending;
 	let items;
+	let requests = 0;
 	const { page, popup, session } = setup(t, async (_url, init) => {
 		({ items } = JSON.parse(init.body));
+		if (++requests > 1) return automaticTestResponse(items);
 		return new Promise((resolve) => { pending = resolve; });
 	}, 2);
 	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
@@ -545,6 +547,11 @@ test("disabling automatic filtering discards pending scores", async (t) => {
 	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 1);
 	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
 	assert.equal(Object.keys(await session.get()).some(key => key.startsWith("pilotReviewScored:")), false);
+	toggle.click();
+	await waitFor(() => page.document.querySelectorAll(".yt-pilot-preview-blur").length === 1);
+	assert.equal(requests, 1);
+	const { automaticBatches, workerRequests, cacheHits } = (await session.get())[PILOT_METRICS_KEY];
+	assert.deepEqual({ automaticBatches, workerRequests, cacheHits }, { automaticBatches: 2, workerRequests: 1, cacheHits: 2 });
 });
 
 test("disabling automatic filtering before the Worker request is sent stops a queued batch", async (t) => {

@@ -69,7 +69,7 @@ In a pilot build, open a YouTube Home or watch page. In the **Negativity filteri
 
 Open **Filter settings** to select Weak, Normal, or Strong under **Match strength**. Choose **Blur** or **Hide completely** under **Flagged cards**. For blurred cards, choose **Blur** or **Show normally** for hover previews. The defaults are Normal strength and blur for cards and previews. The pilot saves these choices on the device and reapplies existing scores locally when they change. Revealed cards stay visible for the page. Each tab still needs its own opt-in.
 
-Use **Show this video** to reveal a blurred card. Use **Show** next to the hidden count to restore hidden cards. **Disable in this tab** clears automatic filtering and stops queued batches from sharing titles. Requests already sent may finish. The page budget survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
+Use **Show this video** to reveal a blurred card. Use **Show** next to the hidden count to restore hidden cards. **Disable in this tab** clears automatic filtering and stops queued batches from sharing titles. Requests already sent may finish, and the extension can reuse their cached scores if you re-enable filtering. The page's four-batch limit survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.
 
 Use a separate tab with automatic filtering off when collecting fresh blind labels. Titles scored by the automatic pilot are excluded from Blind review exports. The pilot tracks its automatic batches and manual scoring clicks separately in **Scoring metrics**.
 

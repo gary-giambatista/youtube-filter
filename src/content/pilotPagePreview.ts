@@ -289,7 +289,6 @@ export function initializePilotPagePreview() {
 		if (!canScoreAutomatically() || !activeFeed || activeFeed !== findFeed(location.pathname)) return;
 		const titles = collectAutomaticTitles(activeFeed, automaticAttempted, revealed);
 		if (!titles.length) return;
-		for (const title of titles) automaticAttempted.add(title);
 		automaticBatches++;
 		automaticInFlight = true;
 		const revision = automaticRevision;
@@ -311,6 +310,8 @@ export function initializePilotPagePreview() {
 				fail("unavailable");
 				return;
 			}
+			// Only remember titles handled by the current feed and consent state.
+			for (const title of titles) automaticAttempted.add(title);
 			if ("retryAt" in result && typeof result.retryAt === "number" && Number.isSafeInteger(result.retryAt)) {
 				automaticRetryAt = result.retryAt;
 				for (const { title, score } of rows) {
