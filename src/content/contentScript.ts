@@ -39,7 +39,8 @@ function scan() {
 
 	const activeFeed = findFeed(location.pathname);
 	const activeRoute = location.pathname + location.search;
-	pilotPreview?.synchronize(activeFeed, activeRoute);
+	const discoveredShorts = settings.shorts && activeFeed ? findShorts(activeFeed) : undefined;
+	pilotPreview?.synchronize(activeFeed, activeRoute, discoveredShorts);
 	if (activeFeed !== feed || activeRoute !== route) {
 		clearFeed();
 		feed = activeFeed;
@@ -47,7 +48,7 @@ function scan() {
 	}
 	if (!feed) return;
 
-	const visibleShorts = settings.shorts ? findShorts(feed) : new Set<Element>();
+	const visibleShorts = discoveredShorts ?? new Set<Element>();
 	for (const element of shorts) {
 		if (!visibleShorts.has(element)) element.classList.remove(shortsClass);
 	}

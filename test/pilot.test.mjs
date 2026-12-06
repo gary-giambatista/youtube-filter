@@ -324,6 +324,56 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	assert.equal((await session.get())[PILOT_METRICS_KEY].scoringClicks, 0);
 });
 
+test("automatic previews share Shorts discovery within a feed scan and detect reused Shorts cards", async (t) => {
+	const requests = [];
+	const { page, popup } = setup(t, async (_url, init) => {
+		const { items } = JSON.parse(init.body);
+		requests.push(items.map(({ title }) => title));
+		return automaticTestResponse(items);
+	}, 1);
+	const feed = page.document.querySelector("ytd-rich-grid-renderer");
+	const first = feed.querySelector("ytd-rich-item-renderer");
+	placeCard(page, first);
+	const short = page.document.createElement("ytd-rich-item-renderer");
+	short.innerHTML = '<h3><a href="/shorts/fixture">Reused card title</a></h3>';
+	placeCard(page, short);
+	feed.append(short);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled && short.classList.contains("yt-short-filter-on"));
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "shared-shorts-scan-token";
+	toggle.click();
+	await waitFor(() => first.classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests, [["Pilot title 0"]]);
+
+	await delay(200);
+	const queryAll = feed.querySelectorAll.bind(feed);
+	let shelfSearches = 0;
+	let searchesInFrame;
+	feed.querySelectorAll = (selector) => {
+		if (selector.startsWith("ytd-reel-shelf-renderer,")) shelfSearches++;
+		return queryAll(selector);
+	};
+	const requestFrame = page.requestAnimationFrame.bind(page);
+	page.requestAnimationFrame = (callback) => requestFrame((time) => {
+		const before = shelfSearches;
+		callback(time);
+		if (shelfSearches > before) searchesInFrame ??= shelfSearches - before;
+	});
+	first.querySelector("a").href += "&feature=fixture";
+	await waitFor(() => searchesInFrame !== undefined);
+	assert.equal(searchesInFrame, 1);
+	assert.equal(first.classList.contains("yt-pilot-preview-blur"), true);
+	assert.equal(short.classList.contains("yt-short-filter-on"), true);
+
+	popup.querySelector("#shorts-filter input").click();
+	await waitFor(() => !short.classList.contains("yt-short-filter-on"));
+	assert.deepEqual(requests, [["Pilot title 0"]]);
+	short.querySelector("a").href = "/watch?v=11111111111";
+	await waitFor(() => short.classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests, [["Pilot title 0"], ["Reused card title"]]);
+});
+
 test("a saved automatic strength updates current cards and pending batches without rescoring", async (t) => {
 	const requests = [];
 	let finishWatchBatch;

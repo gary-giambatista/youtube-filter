@@ -16,9 +16,9 @@ const hideClass = "yt-pilot-preview-hide";
 const AUTOMATIC_LOOKAHEAD_PX = 300;
 const AUTOMATIC_BATCH_DELAY_MS = 125;
 
-function* availableCards(feed: Element | undefined) {
+function* availableCards(feed: Element | undefined, discoveredShorts?: ReadonlySet<Element>) {
 	if (!feed) return;
-	const shorts = findShorts(feed);
+	const shorts = discoveredShorts ?? findShorts(feed);
 	for (const card of feedVideos(feed)) {
 		if (!shorts.has(card.element)) yield card;
 	}
@@ -155,7 +155,7 @@ export function initializePilotPagePreview() {
 		return activeFeed?.contains(element) && sameVideo(extractVideo(element), video);
 	}
 
-	function synchronize(feed: Element | undefined, route: string) {
+	function synchronize(feed: Element | undefined, route: string, discoveredShorts?: ReadonlySet<Element>) {
 		if (feed !== activeFeed || route !== activeRoute) {
 			if (route !== activeRoute) {
 				revealed.clear();
@@ -172,12 +172,12 @@ export function initializePilotPagePreview() {
 			lastAppliedSnapshot = undefined;
 			activePreview = undefined;
 			clearPreviews();
-			restoreAutomaticPreview();
+			restoreAutomaticPreview(discoveredShorts);
 			scheduleAutomatic();
 			return;
 		}
 		if (activePreview?.automatic) {
-			renderPreview(activePreview);
+			renderPreview(activePreview, discoveredShorts);
 			scheduleAutomatic();
 			return;
 		}
@@ -218,14 +218,14 @@ export function initializePilotPagePreview() {
 		element.append(button);
 	}
 
-	function renderPreview(preview: ActivePreview) {
+	function renderPreview(preview: ActivePreview, discoveredShorts?: ReadonlySet<Element>) {
 		const { effect, hover: mode, strength } = preview.options;
 		const threshold = NEGATIVITY_MATCH_STRENGTHS[strength];
 		const flagged = new Set(preview.rows.filter(({ score }) =>
 			matchesNegativity(score?.negativity, score?.context, threshold)).map(({ title }) => title));
 		const wanted = new Map<Element, Video>();
 		if (flagged.size) {
-			const candidates = preview.automatic ? availableCards(activeFeed) : preview.snapshot.cards;
+			const candidates = preview.automatic ? availableCards(activeFeed, discoveredShorts) : preview.snapshot.cards;
 			for (const { element, video } of candidates) {
 				if (flagged.has(video.title) && !revealed.has(video.id) && (preview.automatic || stillMatches(element, video))) {
 					wanted.set(element, video);
@@ -252,10 +252,10 @@ export function initializePilotPagePreview() {
 		automaticTimer = undefined;
 	}
 
-	function restoreAutomaticPreview() {
+	function restoreAutomaticPreview(discoveredShorts?: ReadonlySet<Element>) {
 		if (automaticEnabled && automaticPreview && !activePreview && !automaticPause) {
 			activePreview = automaticPreview;
-			renderPreview(activePreview);
+			renderPreview(activePreview, discoveredShorts);
 		}
 	}
 
