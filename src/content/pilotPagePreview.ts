@@ -80,7 +80,7 @@ export function initializePilotPagePreview() {
 	let automaticEnabled = false;
 	let automaticPause: PilotAutomaticFailure["reason"] | "preview" | undefined;
 	let automaticTimer: number | undefined;
-	let automaticBatch: { id: string; isCurrent: () => boolean } | undefined;
+	let automaticBatch: { id: string; isCurrent: () => boolean; deferred: boolean } | undefined;
 	let automaticBatches = 0;
 	let automaticRetryAt = 0;
 	let automaticPreview: ActivePreview | undefined;
@@ -273,7 +273,7 @@ export function initializePilotPagePreview() {
 
 	function canScoreAutomatically() {
 		return automaticEnabled && !!automaticOptions && !automaticPause && !automaticBatch && automaticBatches < PILOT_AUTOMATIC_BATCH_LIMIT
-			&& !!activeFeed && activeRoute === recommendationRouteKey(location);
+			&& !document.hidden && !!activeFeed && activeRoute === recommendationRouteKey(location);
 	}
 
 	function scheduleAutomatic() {
@@ -306,13 +306,18 @@ export function initializePilotPagePreview() {
 		const isCurrentBatch = () => revision === automaticRevision && activeRoute === recommendationRouteKey(location)
 			&& activeFeed === findFeed(location.pathname);
 		const batchId = crypto.randomUUID();
-		automaticBatch = { id: batchId, isCurrent: isCurrentBatch };
+		const batch = { id: batchId, isCurrent: isCurrentBatch, deferred: false };
+		automaticBatch = batch;
 		const fail = (reason: PilotAutomaticFailure["reason"]) => {
 			for (const title of titles) automaticAttempted.delete(title);
 			setAutomaticPause(reason);
 		};
 		void chrome.runtime.sendMessage({ type: PILOT_AUTO_SCORE, batchId, titles }).then((result: unknown) => {
 			if (!isCurrentBatch()) return;
+			if (batch.deferred) {
+				automaticBatches--;
+				return;
+			}
 			if (!result || typeof result !== "object" || !("rows" in result)) {
 				fail(result && typeof result === "object" && "error" in result && result.error === "token" ? "token" : "unavailable");
 				return;
@@ -388,7 +393,12 @@ export function initializePilotPagePreview() {
 			return;
 		}
 		if (type === PILOT_AUTO_CONFIRM && !sender.tab && message && typeof message === "object" && "batchId" in message) {
-			sendResponse(Boolean(automaticEnabled && automaticBatch && automaticBatch.id === message.batchId && automaticBatch.isCurrent()));
+			if (!automaticEnabled || !automaticBatch || automaticBatch.id !== message.batchId || !automaticBatch.isCurrent()) {
+				sendResponse(false);
+				return;
+			}
+			automaticBatch.deferred = document.hidden;
+			sendResponse(!automaticBatch.deferred);
 			return;
 		}
 		if (sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
@@ -450,6 +460,7 @@ export function initializePilotPagePreview() {
 		}
 	});
 	window.addEventListener("scroll", scheduleAutomatic, { passive: true, capture: true });
+	document.addEventListener("visibilitychange", scheduleAutomatic);
 	observePilotAutomaticOptions(setAutomaticOptions);
 	void chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE }).then((enabled: unknown) => {
 		if (!receivedAutomaticSetting && enabled === true) setAutomatic(true);

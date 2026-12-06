@@ -749,6 +749,61 @@ test("a queued automatic batch sends no titles after the tab navigates to a diff
 	assert.deepEqual({ automaticBatches, workerRequests, titlesSent }, { automaticBatches: 2, workerRequests: 1, titlesSent: 1 });
 });
 
+test("automatic scoring waits for a visible tab without using a batch slot for a deferred upload", async (t) => {
+	const requests = [];
+	const gate = Promise.withResolvers();
+	t.after(gate.resolve);
+	const { page, popup, session } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		return automaticTestResponse(items);
+	}, 66);
+	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
+	let hidden = true;
+	Object.defineProperty(page.document, "hidden", { get: () => hidden });
+	const changeVisibility = (next) => {
+		hidden = next;
+		page.document.dispatchEvent(new page.Event("visibilitychange"));
+	};
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	let queued = false;
+	const readSession = session.get;
+	session.get = async (key) => {
+		if (key === PILOT_COOLDOWN_KEY) {
+			queued = true;
+			await gate.promise;
+		}
+		return readSession(key);
+	};
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "hidden-tab-fixture-token";
+	toggle.click();
+	await waitFor(() => toggle.textContent === "Disable in this tab");
+	await delay(250);
+	assert.equal(queued, false);
+	assert.deepEqual(requests, []);
+
+	changeVisibility(false);
+	await waitFor(() => queued);
+	changeVisibility(true);
+	gate.resolve();
+	let metrics;
+	for (let attempt = 0; !metrics && attempt < 30; attempt++) {
+		await delay(10);
+		metrics = (await session.get())[PILOT_METRICS_KEY];
+	}
+	assert.equal(metrics?.workerRequests, 0);
+	assert.deepEqual(requests, []);
+	assert.equal(popup.querySelector("#pilot-auto-retry").hidden, true);
+
+	changeVisibility(false);
+	await waitFor(() => requests.length === 4 && page.document.querySelectorAll(".yt-pilot-preview-blur").length === 4);
+	assert.deepEqual(requests.map(batch => batch.length), [16, 16, 16, 16]);
+	assert.equal(new Set(requests.flat()).size, 64);
+	assert.equal(popup.querySelector("#pilot-auto-status").textContent, "Automatic filtering enabled in this tab.");
+});
+
 test("automatic scrolling scores near cards one batch at a time, preserves reveals, and caps work on the page", async (t) => {
 	const requests = [];
 	let pending = 0;
