@@ -1,6 +1,6 @@
 import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_FAILURE, PILOT_AUTO_SCORE, PILOT_AUTO_STATE,
 	PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
-	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotPreviewOptions, readPilotPreviewRows,
+	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotCooldown, readPilotPreviewOptions, readPilotPreviewRows,
 	type PilotAutomaticFailure, type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState } from "../shared/pilot";
 import { observePilotAutomaticOptions } from "../shared/pilotAutomaticOptions";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
@@ -310,15 +310,20 @@ export function initializePilotPagePreview() {
 				fail("unavailable");
 				return;
 			}
+			const cooldown = readPilotCooldown(result);
+			const scored = rows.filter(({ score }) => score !== undefined);
+			if (!scored.length && !cooldown) {
+				fail("unavailable");
+				return;
+			}
 			// Only remember titles handled by the current feed and consent state.
 			for (const title of titles) automaticAttempted.add(title);
-			if ("retryAt" in result && typeof result.retryAt === "number" && Number.isSafeInteger(result.retryAt)) {
-				automaticRetryAt = result.retryAt;
+			if (cooldown) {
+				automaticRetryAt = cooldown.retryAt;
 				for (const { title, score } of rows) {
 					if (!score) automaticAttempted.delete(title);
 				}
 			}
-			const scored = rows.filter(({ score }) => score !== undefined);
 			if (!scored.length || !automaticOptions) return;
 			automaticPreview ??= { snapshot: { id: crypto.randomUUID(), cards: [] }, rows: [],
 				options: automaticOptions, simulated: false, automatic: true };

@@ -548,6 +548,43 @@ test("automatic scoring reports a rejected token and an outage and retries the f
 	]);
 });
 
+test("automatic scoring pauses on a batch with no usable scores and retries those titles first", async (t) => {
+	const requests = [];
+	let recovered = false;
+	const { page, popup, session } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		if (recovered) return automaticTestResponse(items);
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, inputTokens: 123,
+			results: items.map(({ id }) => ({ id, status: "unavailable" })) });
+	}, 18);
+	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	const retry = popup.querySelector("#pilot-auto-retry");
+	const status = popup.querySelector("#pilot-auto-status");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "empty-scores-fixture-token";
+	toggle.click();
+	await waitFor(() => requests.length === 1);
+	page.dispatchEvent(new page.Event("scroll"));
+	await delay(225);
+	assert.deepEqual(requests.map(batch => batch.length), [16]);
+	assert.match(status.textContent, /Automatic scoring paused/);
+	assert.equal(retry.hidden, false);
+	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
+	const { inputTokens, unavailableScores, workerRequests } = (await session.get())[PILOT_METRICS_KEY];
+	assert.deepEqual({ inputTokens, unavailableScores, workerRequests }, { inputTokens: 123, unavailableScores: 16, workerRequests: 1 });
+
+	recovered = true;
+	retry.click();
+	await waitFor(() => requests.length === 3 && page.document.querySelectorAll(".yt-pilot-preview-blur").length === 2);
+	assert.deepEqual(requests[1], requests[0]);
+	assert.deepEqual(requests[2], ["Pilot title 16", "Pilot title 17"]);
+	assert.equal(status.textContent, "Automatic filtering enabled in this tab.");
+	assert.equal(retry.hidden, true);
+});
+
 test("automatic retries stop when the page reaches its batch limit", async (t) => {
 	let requests = 0;
 	const { page, popup } = setup(t, async () => {
