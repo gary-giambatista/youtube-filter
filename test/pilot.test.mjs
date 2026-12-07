@@ -262,6 +262,9 @@ test("manual scoring prioritizes visible recommendations and captures their card
 		const top = index < 16 ? page.innerHeight + 900 : index < 18 ? page.innerHeight + 100 : index < 20 ? 60 : -400;
 		placeCard(page, card, top);
 	});
+	placeCard(page, cards[0], 60, page.innerWidth);
+	placeCard(page, cards[1], 60, -240);
+	placeCard(page, cards[18], 60, page.innerWidth - 40);
 	cards[0].querySelector("a").textContent = "Pilot title 18";
 	const expected = ["Pilot title 18", "Pilot title 19", "Pilot title 16", "Pilot title 17",
 		...Array.from({ length: 12 }, (_, index) => `Pilot title ${index + 1}`)];
@@ -285,8 +288,8 @@ function automaticTestResponse(items) {
 			contextProbability: index === 0 ? 0.20 : 0.85 })) });
 }
 
-function placeCard(page, card, top = 60) {
-	card.getBoundingClientRect = () => new page.DOMRect(32, top, 240, 135);
+function placeCard(page, card, top = 60, left = 32) {
+	card.getBoundingClientRect = () => new page.DOMRect(left, top, 240, 135);
 }
 
 test("automatic scoring opts in per tab, handles navigation, and uses the reveal controls", async (t) => {
@@ -971,6 +974,8 @@ test("automatic batch collection reads titles only near the viewport and priorit
 		};
 		placeCard(page, card, index >= 68 ? 60 : page.innerHeight + (index >= 66 ? 200 : 1000));
 	});
+	placeCard(page, cards[62], 60, -240);
+	placeCard(page, cards[63], 60, page.innerWidth);
 	placeCard(page, cards[64], -400);
 	cards[65].getBoundingClientRect = () => new page.DOMRect(0, 0, 0, 0);
 	const toggle = popup.querySelector("#pilot-auto-toggle");
@@ -1012,9 +1017,10 @@ test("automatic batch collection reads titles only near the viewport and priorit
 	assert.equal(requests.length, 1);
 
 	placeCard(page, cards[0]);
+	placeCard(page, cards[63], 60, page.innerWidth - 40);
 	page.dispatchEvent(new page.Event("scroll"));
 	await waitFor(() => cards[0].classList.contains("yt-pilot-preview-blur"));
-	assert.deepEqual(requests[1].titles, ["Pilot title 0"]);
+	assert.deepEqual(requests[1].titles, ["Pilot title 0", "Pilot title 63"]);
 	assert.equal(requests.length, 2);
 });
 

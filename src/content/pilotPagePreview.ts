@@ -32,17 +32,18 @@ function* availableCards(feed: Element | undefined, discoveredShorts?: ReadonlyS
 	}
 }
 
-function cardPosition({ top, bottom, width, height }: DOMRect, viewportBottom: number) {
+function cardPosition({ top, right, bottom, left, width, height }: DOMRect, viewportBottom: number, viewportRight: number) {
 	if (bottom < 0) return "above";
-	if (width <= 0 || height <= 0 || top > viewportBottom + RECOMMENDATION_LOOKAHEAD_PX) return "farther";
+	if (width <= 0 || height <= 0 || right <= 0 || left >= viewportRight
+		|| top > viewportBottom + RECOMMENDATION_LOOKAHEAD_PX) return "farther";
 	return top <= viewportBottom ? "visible" : "nearby";
 }
 
 function* previewCardElements(feed: Element | undefined) {
-	const viewportBottom = window.innerHeight;
+	const { innerHeight, innerWidth } = window;
 	const remaining: Record<"nearby" | "farther" | "above", Element[]> = { nearby: [], farther: [], above: [] };
 	for (const element of availableCardElements(feed)) {
-		const position = cardPosition(element.getBoundingClientRect(), viewportBottom);
+		const position = cardPosition(element.getBoundingClientRect(), innerHeight, innerWidth);
 		if (position === "visible") yield element;
 		else remaining[position].push(element);
 	}
@@ -65,9 +66,9 @@ function collectCards(feed: Element | undefined) {
 function collectAutomaticTitles(feed: Element, attempted: ReadonlySet<string>, revealed: ReadonlySet<string>) {
 	const visible = new Set<string>();
 	const nearby = new Set<string>();
-	const viewportBottom = window.innerHeight;
+	const { innerHeight, innerWidth } = window;
 	for (const element of availableCardElements(feed)) {
-		const position = cardPosition(element.getBoundingClientRect(), viewportBottom);
+		const position = cardPosition(element.getBoundingClientRect(), innerHeight, innerWidth);
 		if (position === "above" || position === "farther") continue;
 		if (position === "nearby" && nearby.size >= PILOT_BATCH_SIZE) continue;
 		const video = extractVideo(element);
