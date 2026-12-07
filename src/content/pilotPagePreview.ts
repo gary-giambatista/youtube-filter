@@ -14,7 +14,7 @@ type PreviewCard = { video: Video; effect: PilotPreviewEffect; button?: HTMLButt
 type ActivePreview = Omit<PilotPreviewState, "id" | "count"> & { snapshot: Snapshot };
 const blurClass = "yt-pilot-preview-blur";
 const hideClass = "yt-pilot-preview-hide";
-const AUTOMATIC_LOOKAHEAD_PX = 300;
+const RECOMMENDATION_LOOKAHEAD_PX = 300;
 const AUTOMATIC_BATCH_DELAY_MS = 125;
 
 function* availableCardElements(feed: Element | undefined, discoveredShorts?: ReadonlySet<Element>) {
@@ -32,18 +32,34 @@ function* availableCards(feed: Element | undefined, discoveredShorts?: ReadonlyS
 	}
 }
 
+function cardPosition({ top, bottom, width, height }: DOMRect, viewportBottom: number) {
+	if (bottom < 0) return "above";
+	if (width <= 0 || height <= 0 || top > viewportBottom + RECOMMENDATION_LOOKAHEAD_PX) return "farther";
+	return top <= viewportBottom ? "visible" : "nearby";
+}
+
+function* previewCardElements(feed: Element | undefined) {
+	const viewportBottom = window.innerHeight;
+	const remaining: Record<"nearby" | "farther" | "above", Element[]> = { nearby: [], farther: [], above: [] };
+	for (const element of availableCardElements(feed)) {
+		const position = cardPosition(element.getBoundingClientRect(), viewportBottom);
+		if (position === "visible") yield element;
+		else remaining[position].push(element);
+	}
+	yield* remaining.nearby;
+	yield* remaining.farther;
+	yield* remaining.above;
+}
+
 function collectCards(feed: Element | undefined) {
-	const near = new Map<string, Snapshot["cards"][number]>();
-	const above = new Map<string, Snapshot["cards"][number]>();
-	for (const card of availableCards(feed)) {
-		const group = card.element.getBoundingClientRect().bottom < 0 ? above : near;
-		if (group.size < PILOT_BATCH_SIZE && !group.has(card.video.title)) group.set(card.video.title, card);
-		if (near.size >= PILOT_BATCH_SIZE) break;
+	const selected = new Map<string, Snapshot["cards"][number]>();
+	for (const element of previewCardElements(feed)) {
+		const video = extractVideo(element);
+		if (!video || selected.has(video.title)) continue;
+		selected.set(video.title, { element, video });
+		if (selected.size === PILOT_BATCH_SIZE) break;
 	}
-	for (const [title, card] of above) {
-		if (!near.has(title)) near.set(title, card);
-	}
-	return [...near.values()].slice(0, PILOT_BATCH_SIZE);
+	return [...selected.values()];
 }
 
 function collectAutomaticTitles(feed: Element, attempted: ReadonlySet<string>, revealed: ReadonlySet<string>) {
@@ -51,13 +67,12 @@ function collectAutomaticTitles(feed: Element, attempted: ReadonlySet<string>, r
 	const nearby = new Set<string>();
 	const viewportBottom = window.innerHeight;
 	for (const element of availableCardElements(feed)) {
-		const { top, bottom, width, height } = element.getBoundingClientRect();
-		if (width <= 0 || height <= 0 || bottom < 0 || top > viewportBottom + AUTOMATIC_LOOKAHEAD_PX) continue;
-		const isVisible = top <= viewportBottom;
-		if (!isVisible && nearby.size >= PILOT_BATCH_SIZE) continue;
+		const position = cardPosition(element.getBoundingClientRect(), viewportBottom);
+		if (position === "above" || position === "farther") continue;
+		if (position === "nearby" && nearby.size >= PILOT_BATCH_SIZE) continue;
 		const video = extractVideo(element);
 		if (!video || attempted.has(video.title) || revealed.has(video.id)) continue;
-		if (isVisible) {
+		if (position === "visible") {
 			visible.add(video.title);
 			if (visible.size === PILOT_BATCH_SIZE) break;
 		} else {

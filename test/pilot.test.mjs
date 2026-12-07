@@ -250,6 +250,29 @@ test("the pilot scores at most 16 titles after an explicit click and keeps the c
 	assert.equal(popup.querySelectorAll("#pilot-results li").length, 0);
 });
 
+test("manual scoring prioritizes visible recommendations and captures their card for preview", async (t) => {
+	const requests = [];
+	const { page, popup, contentPort } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		return automaticTestResponse(items);
+	}, 22);
+	const cards = page.document.querySelectorAll("ytd-rich-item-renderer");
+	cards.forEach((card, index) => {
+		const top = index < 16 ? page.innerHeight + 900 : index < 18 ? page.innerHeight + 100 : index < 20 ? 60 : -400;
+		placeCard(page, card, top);
+	});
+	cards[0].querySelector("a").textContent = "Pilot title 18";
+	const expected = ["Pilot title 18", "Pilot title 19", "Pilot title 16", "Pilot title 17",
+		...Array.from({ length: 12 }, (_, index) => `Pilot title ${index + 1}`)];
+	assert.deepEqual(await contentPort.send({ type: PILOT_COLLECT }, popupSender), expected);
+	await score(popup, "manual-viewport-fixture-token");
+	assert.deepEqual(requests, [expected]);
+	popup.querySelector("#pilot-preview-apply").click();
+	await waitFor(() => cards[18].classList.contains("yt-pilot-preview-blur"));
+	assert.equal(cards[0].classList.contains("yt-pilot-preview-blur"), false);
+});
+
 test("the pilot skips unsupported YouTube pages without making a request", async (t) => {
 	const { popup } = setup(t, () => assert.fail("Unsupported pages must never send titles"), 2, "/results?search_query=example");
 	await score(popup, "test-pilot-token");
