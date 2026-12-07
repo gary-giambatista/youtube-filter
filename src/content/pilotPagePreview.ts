@@ -478,6 +478,7 @@ export function initializePilotPagePreview() {
 		}
 	});
 	window.addEventListener("scroll", scheduleAutomatic, { passive: true, capture: true });
+	window.addEventListener("resize", scheduleAutomatic);
 	document.addEventListener("visibilitychange", scheduleAutomatic);
 	observePilotAutomaticOptions(setAutomaticOptions);
 	void chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE }).then((enabled: unknown) => {

@@ -1018,6 +1018,36 @@ test("automatic batch collection reads titles only near the viewport and priorit
 	assert.equal(requests.length, 2);
 });
 
+test("automatic scoring checks newly visible recommendations when the viewport grows", async (t) => {
+	const requests = [];
+	const { page, popup } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		return automaticTestResponse(items);
+	}, 2, "/watch?v=123456789ab");
+	const [first, second] = page.document.querySelectorAll("yt-lockup-view-model");
+	const initialHeight = page.innerHeight;
+	let layoutReads = 0;
+	first.getBoundingClientRect = () => {
+		layoutReads++;
+		return new page.DOMRect(32, initialHeight + 400, 240, 135);
+	};
+	placeCard(page, second, initialHeight + 1200);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	toggle.closest("details").open = true;
+	popup.querySelector("#pilot-token").value = "viewport-resize-fixture-token";
+	toggle.click();
+	await waitFor(() => layoutReads > 0);
+	assert.deepEqual(requests, []);
+
+	page.innerHeight += 500;
+	page.dispatchEvent(new page.Event("resize"));
+	await waitFor(() => first.classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests, [["Pilot title 0"]]);
+	assert.equal(second.classList.contains("yt-pilot-preview-blur"), false);
+});
+
 test("an existing cooldown with no cached scores preserves all four automatic batch slots", async (t) => {
 	const requests = [];
 	const { page, popup, session } = setup(t, async (_url, { body }) => {

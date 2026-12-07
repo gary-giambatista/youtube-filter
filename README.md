@@ -65,7 +65,7 @@ For blurred cards, choose **Blur** or **Show normally** under **Hover previews o
 
 ### Test automatic negativity filtering
 
-In a pilot build, open a YouTube Home or watch page. In the **Negativity filtering** panel, read the disclosure and enter the token under **Pilot access** if needed. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads and as you scroll. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. It waits while the tab is hidden and checks visible recommendations when you return. Cards with unavailable scores stay visible.
+In a pilot build, open a YouTube Home or watch page. In the **Negativity filtering** panel, read the disclosure and enter the token under **Pilot access** if needed. Select **Allow title sharing and enable** to start scoring cards in or just below the viewport as the page loads, when you scroll, or when you resize the window. The pilot scores one batch at a time with up to four batches of 16 titles per page, and it waits through the Worker's cooldown before retrying. It waits while the tab is hidden and checks visible recommendations when you return. Cards with unavailable scores stay visible.
 
 If Home shows no recommendations, open a watch page in the same tab. The pilot starts when recommendations are available and uses the tab’s existing consent.
 
