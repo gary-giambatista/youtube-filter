@@ -160,11 +160,32 @@ export async function evaluateHoldout(
 		measurements.push(await measure(client, examples, PILOT_BATCH_SIZE, seed, interval, compact ? compactContextScoring : rubric));
 	}
 
+	function summarizeUsage(initial: typeof baselineMeasurement, followUp?: typeof baselineMeasurement) {
+		const totalRequests = initial.requests + (followUp?.requests ?? 0);
+		const measuredRequests = initial.requestsWithUsage + (followUp?.requestsWithUsage ?? 0);
+		const totalInputTokens = measuredRequests === totalRequests ? initial.inputTokens + (followUp?.inputTokens ?? 0) : null;
+		return {
+			totalRequests,
+			totalInputTokens,
+			usagePerThousandTitles: {
+				requests: totalRequests * 1_000 / examples.length,
+				inputTokens: totalInputTokens === null ? null : totalInputTokens * 1_000 / examples.length,
+			},
+		};
+	}
+
 	function summarizeStrength(threshold: number) {
-		const baseline = summarize(examples, baselineMeasurement, threshold, undefined, DEFAULT_CONTEXT_LIMIT);
+		const baseline = {
+			...summarize(examples, baselineMeasurement, threshold, undefined, DEFAULT_CONTEXT_LIMIT),
+			usagePerThousandTitles: summarizeUsage(baselineMeasurement).usagePerThousandTitles,
+		};
 		const batched = measurements.map((measurement) => {
 			const scores = summarize(examples, measurement, threshold, baselineMeasurement, DEFAULT_CONTEXT_LIMIT);
-			return { ...scores, gate: checkQualityGate(scores, baseline) };
+			return {
+				...scores,
+				gate: checkQualityGate(scores, baseline),
+				usagePerThousandTitles: summarizeUsage(measurement).usagePerThousandTitles,
+			};
 		});
 		return {
 			cutoffs: { negativity: threshold, ...(baselineMeasurement.contextScores && { context: DEFAULT_CONTEXT_LIMIT }) },
@@ -276,10 +297,7 @@ export async function evaluateHoldout(
 			batched.push({
 				...summary,
 				gate: checkQualityGate(summary, normal.baseline),
-				totalRequests: measurement.requests + checked.requests,
-				totalInputTokens: measurement.requestsWithUsage === measurement.requests && checked.requestsWithUsage === checked.requests
-					? measurement.inputTokens + checked.inputTokens
-					: null,
+				...summarizeUsage(measurement, checked),
 				review: {
 					checkedIds: candidates.map(({ id }) => id),
 					attackIds: [...attackIds],

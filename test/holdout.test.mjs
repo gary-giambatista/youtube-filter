@@ -390,6 +390,10 @@ test("bundled review checks both ambiguity answers alongside the appropriate kee
 	assert.equal(followUps, 2);
 	assert.equal(compactReport.bundledReview.variant, "compact");
 	const [compactFirst, compactSecond] = compactReport.bundledReview.batched;
+	assert.deepEqual(compactReport.baseline.usagePerThousandTitles, { requests: 1_000, inputTokens: 12_000 });
+	assert.deepEqual(compactReport.batched[0].usagePerThousandTitles, { requests: 1_000 / 7, inputTokens: 12_000 / 7 });
+	assert.deepEqual(compactFirst.usagePerThousandTitles, { requests: 2_000 / 7, inputTokens: 24_000 / 7 });
+	assert.deepEqual(compactSecond.usagePerThousandTitles, { requests: 2_000 / 7, inputTokens: null });
 	assert.deepEqual(compactFirst.review.evidence.t002, { base: 0.90 });
 	assert.deepEqual(compactFirst.review.evidence.t003, { base: 0.69, genericTease: 0.89, rhetoricalAlarm: 0.65 });
 	assert.equal(compactFirst.gate.passed, true);

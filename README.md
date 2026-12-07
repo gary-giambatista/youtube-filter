@@ -139,6 +139,8 @@ Use `--review-bundled` to test the same checks in follow-up batches of up to 16 
 
 Use `--review-compact` to evaluate the lower-token candidate with pooled follow-ups. It shortens the first-pass context and follow-up wording and asks only the direct-attack question for titles with conflicting scores. The single-title baseline and decision cutoffs are the same as in `--review-bundled`. The report gives the candidate under `bundledReview`, with `totalInputTokens` for both passes when TypeSafe reports usage for every request. [Development costs and results](project-plan.html#compact-review)
 
+Compare `usagePerThousandTitles` for the single-title baseline, initial batch, and batch with follow-ups. It counts requests and input tokens per 1,000 uncached titles using the same sample size for all three. The token rate is `null` if any request in that run lacks reported usage.
+
 Use `--review-feed-batches` in place of `--review-compact` to follow up within each original batch. Add `--pool-adjacent` to benchmark pooling candidates across two consecutive initial batches. All follow-up requests still have at most 16 titles. The report shows the grouping and follow-up batch sizes. For release validation, use the grouping planned for the live scorer. [Request and quality comparison](project-plan.html#feed-batch-review)
 
 Use `--compare-review-groupings` to compare all three options on the same single-title baseline and the same two initial batch runs. The report gives the actual API calls and input tokens for the full comparison and lists which groupings passed both orders under `groupingComparison`. Exit status `2` means every grouping failed at least one order. Use the intended live grouping's own result for the release decision.
