@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Architecture and data flow for the YouFilter.ai Chrome extension, scoring Worker, and website.">
+  <title>YouFilter.ai Architecture</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f8f6ef;
+      --surface: #fffdf8;
+      --ink: #192822;
+      --muted: #485a51;
+      --green: #145640;
+      --hero: #153c31;
+      --mint: #e8f0e4;
+      --line: #cdd5c9;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+    a { color: var(--green); text-underline-offset: .2em; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    code { overflow-wrap: anywhere; font-size: .9em; }
+    h1, h2, h3, p, ol, dl, dd { margin: 0; }
+    h1, h2 { font-family: Georgia, serif; font-weight: 500; line-height: 1.1; }
+    h1 { font-size: clamp(2.9rem, 8vw, 5.2rem); letter-spacing: -.045em; }
+    h2 { font-size: clamp(1.85rem, 4vw, 2.45rem); margin-bottom: .9rem; }
+    h3 { font-size: 1.05rem; }
+    p + p, li + li { margin-top: .55rem; }
+    .wrap { width: min(100% - 2.5rem, 65rem); margin-inline: auto; }
+    .skip { position: absolute; top: .5rem; left: .5rem; padding: .5rem; background: var(--surface); }
+    .skip:not(:focus) { clip-path: inset(50%); }
+    .hero { padding-block: clamp(2rem, 7vw, 4.3rem) 2rem; background: var(--hero); color: var(--surface); }
+    .hero a { color: #d5ebd3; }
+    .hero p { max-width: 42rem; margin-top: .8rem; }
+    .hero .back { display: inline-block; margin-bottom: .8rem; font-size: .9rem; }
+    nav { border-bottom: 1px solid var(--line); }
+    nav ul { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem 1.35rem; margin-block: 0; padding-block: .7rem; padding-inline-start: 0; list-style: none; }
+    nav li { margin: 0; }
+    nav a { display: inline-block; padding-block: .2rem; font-size: .9rem; }
+    main { padding-block: 2rem 3.5rem; }
+    section { scroll-margin-top: 1rem; }
+    section + section { border-top: 1px solid var(--line); margin-top: 2.25rem; padding-top: 1.85rem; }
+    .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem; padding: 0; margin: 1rem 0; list-style: none; }
+    .flow li { position: relative; margin: 0; border: 1px solid var(--line); border-radius: .55rem; padding: .8rem .9rem; background: var(--surface); }
+    .flow li + li::before { content: '›'; position: absolute; left: -.67rem; top: .6rem; color: var(--green); font-weight: 700; }
+    .flow p { margin-top: .25rem; font-size: .89rem; }
+    .callout { padding: .7rem .9rem; background: var(--mint); border-left: 3px solid var(--green); }
+    .rows > div { display: grid; grid-template-columns: minmax(9rem, 1fr) 3.4fr; gap: .2rem 1rem; padding-block: .72rem; border-bottom: 1px solid var(--line); }
+    dt { font-weight: 700; }
+    .refs { margin-top: .3rem; color: var(--muted); font-size: .87rem; }
+    .refs a + a { margin-inline-start: .55rem; }
+    .steps { padding-inline-start: 1.35rem; }
+    .footer { margin-top: 2rem; font-size: .9rem; }
+    @media (max-width: 47rem) {
+      .flow { grid-template-columns: 1fr 1fr; }
+      .flow li + li::before { content: none; }
+    }
+    @media (max-width: 31rem) {
+      .wrap { width: calc(100% - 1.75rem); }
+      .flow, .rows > div { grid-template-columns: 1fr; }
+    }
+    @media print {
+      :root { --paper: white; --surface: white; }
+      .hero { background: white; color: var(--ink); padding-block: 0 1rem; }
+      .hero a { color: var(--green); }
+      .wrap { width: 100%; }
+      nav, .skip { display: none; }
+      h2 { break-after: avoid; }
+      .flow li, .rows > div { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#architecture">Skip to architecture</a>
+  <header class="hero">
+    <div class="wrap">
+      <a class="back" href="project-plan.html">YouFilter.ai project plan</a>
+      <h1>Architecture</h1>
+      <p>YouFilter finds recommendations in Chrome, requests title scores after opt-in, and applies the chosen filter on the page.</p>
+    </div>
+  </header>
+  <nav aria-label="On this page">
+    <ul class="wrap">
+      <li><a href="#scoring-flow">Scoring flow</a></li>
+      <li><a href="#components">Components</a></li>
+      <li><a href="#data">Data and storage</a></li>
+      <li><a href="#builds">Builds</a></li>
+      <li><a href="#public-scoring">Public scoring</a></li>
+    </ul>
+  </nav>
+  <main id="architecture" class="wrap" tabindex="-1">
+    <section id="scoring-flow" aria-labelledby="scoring-flow-title">
+      <h2 id="scoring-flow-title">Private pilot scoring flow</h2>
+      <ol class="flow">
+        <li><h3>YouTube tab</h3><p>After tab opt-in, the content script collects regular video titles in or just below view.</p></li>
+        <li><h3>Chrome service worker</h3><p>Checks cached scores and tab consent before sending up to 16 uncached titles and their temporary IDs.</p></li>
+        <li><h3>Cloudflare Worker</h3><p>Authenticates the pilot token, validates the batch, deduplicates titles, and reserves scoring capacity.</p></li>
+        <li><h3>TypeSafe Jev</h3><p>Returns a negativity score and an ordinary-context score for each title. Results come back by temporary ID.</p></li>
+      </ol>
+      <p>The content script uses the selected strength and context cutoff to blur or hide matching cards. Changing strength or appearance reapplies available scores locally. Titles without usable scores stay visible. Hide Shorts operates in the tab and uses Chrome’s saved setting.</p>
+      <p class="refs"><a href="README.md#test-automatic-negativity-filtering">Pilot walkthrough</a> <a href="src/shared/negativity.ts">Decision cutoffs</a></p>
+    </section>
+
+    <section id="components" aria-labelledby="components-title">
+      <h2 id="components-title">Components and source</h2>
+      <dl class="rows">
+        <div>
+          <dt>Browser extension</dt>
+          <dd>Manifest V3, TypeScript, and Vite. The popup handles consent, preferences, and private review tools. The content script follows YouTube navigation, handles newly loaded and reused cards, and applies blur, hide, and reveal. It allows up to four automatic batches per page and waits while the tab is hidden. <p class="refs"><a href="manifest.json">Manifest</a> <a href="src/popup/popup.ts">Popup</a> <a href="src/content/youtube.ts">DOM selectors</a> <a href="src/content/pilotPagePreview.ts">Filtering</a></p></dd>
+        </div>
+        <div>
+          <dt>Extension service worker</dt>
+          <dd>Stores tab consent for the Chrome session, shares in-flight scores across overlapping requests, and keeps a recent score cache. It sends only missing titles after checking that consent still applies. Worker cooldowns can survive a background restart. <p class="refs"><a href="src/content/background.ts">Scoring and cooldowns</a> <a href="src/content/pilotAutomaticAccess.ts">Tab access</a> <a href="src/content/pilotScoreCache.ts">Score cache</a></p></dd>
+        </div>
+        <div>
+          <dt>Scoring service</dt>
+          <dd>The TypeScript Cloudflare Worker exposes <code>POST /v1/score</code> and calls Jev with the TypeSafe key. The pilot configuration reserves a shared 512 title evaluations per UTC day in a SQLite Durable Object. It also uses per-location rate limiting and a pause switch. <p class="refs"><a href="worker/index.ts">Scoring API</a> <a href="worker/pilotTitleBudget.ts">Daily counter</a> <a href="worker/wrangler.jsonc">Pilot settings</a></p></dd>
+        </div>
+        <div>
+          <dt>Evaluation</dt>
+          <dd>The offline packet collects title-only labels. The benchmark compares a single-title baseline with two shuffled batch orders and can test selective follow-ups. Reports include precision, recall, false positives, missing answers, and usage per 1,000 uncached titles. Chrome fixtures and tests also cover the DOM, opt-in, and failure paths. <p class="refs"><a href="eval/reviewPacket.ts">Review packet</a> <a href="eval/holdout.ts">Holdout benchmark</a> <a href="test/pilot.test.mjs">Extension tests</a></p></dd>
+        </div>
+        <div>
+          <dt>Website</dt>
+          <dd>The Next.js app is a separate repository deployed on Vercel. It owns the marketing site, install link, and published privacy policies. The Premium plan puts sign-in and billing on this site and keeps scoring on the Worker. Jake’s original Rust backend remains in the extension repository as a reference. <p class="refs"><a href="https://github.com/gary-giambatista/youfilter">Marketing repository</a> <a href="project-plan.html#premium">Accounts and Premium</a> <a href="backend/rust.md">Original backend</a></p></dd>
+        </div>
+      </dl>
+    </section>
+
+    <section id="data" aria-labelledby="data-title">
+      <h2 id="data-title">Data and storage</h2>
+      <dl class="rows">
+        <div><dt>Chrome on device</dt><dd>Settings use local extension storage. Tab consent, the pilot token, and up to 256 score pairs use session storage. Cached entries use title fingerprints and expire after five minutes. Manual Blind review labels stay on device and can be exported as JSON.</dd></div>
+        <div><dt>Scoring request</dt><dd>Automatic opt-in or a manual score action sends title text and temporary batch IDs to the pilot, with the pilot token in the authorization header. The Worker sends deduplicated title text, IDs, and scoring instructions to Jev with its own server-side key.</dd></div>
+        <div><dt>Hosted retention</dt><dd>The application stores a daily usage total and the UTC day in the Durable Object. Pilot invocation logs and traces are disabled. Cloudflare processes connection metadata. TypeSafe’s confirmation that Jev request content is covered by zero data retention is a release dependency.</dd></div>
+      </dl>
+      <p class="refs"><a href="README.md#data-handling-for-release-review">Data handling and retention notes</a></p>
+    </section>
+
+    <section id="builds" aria-labelledby="builds-title">
+      <h2 id="builds-title">Builds</h2>
+      <dl class="rows">
+        <div><dt><code>dist/</code></dt><dd>The current standard build runs Hide Shorts locally. The existing ZIP script packages this build.</dd></div>
+        <div><dt><code>dist-mock/</code></dt><dd>The keyword-based fixture build tests automatic filtering on controlled DOM examples.</dd></div>
+        <div><dt><code>dist-pilot/</code> and <code>dist-pilot-hosted/</code></dt><dd>The private builds use a loopback or hosted Worker, with token access and Developer tools for live page counts, manual scoring, simulation, and Blind review.</dd></div>
+        <div><dt><code>dist-release-review/</code></dt><dd>The unpacked release review build uses a synthetic loopback service to exercise the token-free popup and automatic filtering.</dd></div>
+      </dl>
+      <p class="refs"><a href="vite.config.js">Build wiring</a> <a href="README.md#local-revival-build">Build commands</a></p>
+    </section>
+
+    <section id="public-scoring" aria-labelledby="public-scoring-title">
+      <h2 id="public-scoring-title">Public scoring design</h2>
+      <p class="callout">The public Worker and the Store ZIP with negativity filtering are release work. The local review build verifies the extension’s token-free interaction using a fixture.</p>
+      <ol class="steps">
+        <li>Choose the Jev rubric and batching approach using a fresh blind review and measured cost. Use the same scoring contract in the production Worker and the packaged extension.</li>
+        <li>Run a separate public endpoint for the free filter. Let the user opt in per tab and reserve capacity before every provider call, including any follow-ups. Apply burst limiting and a daily allowance. Keep credentials and the pause switch on the server.</li>
+        <li>Keep cached results usable and leave fresh titles visible when scoring is paused, unavailable, or out of capacity. Verify these paths on the exact release ZIP.</li>
+      </ol>
+      <p class="refs"><a href="project-plan.html#base-release-checklist">Base release checklist</a> <a href="project-plan.html#marketing-release">Website release handoff</a></p>
+    </section>
+    <p class="footer"><a href="project-plan.html">Back to the project plan</a></p>
+  </main>
+</body>
+</html>

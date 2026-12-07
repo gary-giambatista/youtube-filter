@@ -193,12 +193,17 @@ test("the pilot presents automatic filtering first and keeps developer tools col
 	const access = popup.querySelector("#pilot-access");
 	const manual = popup.querySelector("#pilot-score-submit");
 	await waitFor(() => !manual.disabled);
-	assert.equal(automatic.nextElementSibling, tools);
+	const [automaticPanel, shortsPanel, , developerTools] = popup.querySelector("main").children;
+	assert.ok(automaticPanel.contains(automatic));
+	assert.equal(shortsPanel.id, "shorts-filter");
+	assert.equal(developerTools, tools);
 	assert.equal(automatic.open, true);
+	assert.equal(popup.querySelector("#pilot-auto-indicator").textContent, "Off");
+	assert.equal(popup.querySelector("#pilot-sharing").open, true);
 	assert.equal(popup.querySelector("#pilot-settings").open, false);
 	assert.equal(popup.querySelector("#pilot-settings").contains(popup.querySelector("#pilot-auto-strength")), true);
 	assert.equal(tools.open, false);
-	assert.equal(access.open, true);
+	assert.equal(access.open, false);
 	for (const id of ["pilot-score-submit", "pilot-simulate", "pilot-metrics", "pilot-review"]) {
 		assert.equal(tools.contains(popup.getElementById(id)), true);
 	}
@@ -368,6 +373,9 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	popup.querySelector("#pilot-token").value = "automatic-test-token";
 	toggle.click();
 	await waitFor(() => toggle.textContent === "Disable in this tab");
+	assert.equal(popup.querySelector("#pilot-auto-indicator").textContent, "On in this tab");
+	assert.equal(popup.querySelector("#pilot-sharing").open, false);
+	assert.equal(toggle.hasAttribute("aria-describedby"), false);
 	const blurred = () => [...page.document.querySelectorAll(".yt-pilot-preview-blur")];
 	await waitFor(() => blurred().length === 1);
 	assert.equal(requests.length, 1);
@@ -397,6 +405,8 @@ test("automatic scoring opts in per tab, handles navigation, and uses the reveal
 	assert.equal(reopened.closest("details").open, true);
 	reopened.click();
 	await waitFor(() => !reopened.disabled && reopened.textContent === "Allow title sharing and enable");
+	assert.equal(reopened.ownerDocument.querySelector("#pilot-auto-indicator").textContent, "Off");
+	assert.equal(reopened.ownerDocument.querySelector("#pilot-sharing").open, true);
 	assert.equal(blurred().length, 0);
 	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 2);
 	assert.equal((await session.get())[PILOT_METRICS_KEY].scoringClicks, 0);
@@ -617,7 +627,8 @@ test("automatic scoring reports a rejected token and an outage and retries the f
 	retry.click();
 	await waitFor(() => second.classList.contains("yt-pilot-preview-blur"));
 	assert.equal(retry.hidden, true);
-	assert.equal(status.textContent, "Automatic filtering enabled in this tab.");
+	assert.equal(status.textContent, "");
+	assert.equal(reopened.querySelector("#pilot-auto-indicator").textContent, "On in this tab");
 	assert.deepEqual(requests, [
 		{ token: "Bearer first-test-token", titles: ["Pilot title 0"] },
 		{ token: "Bearer first-test-token", titles: ["Pilot title 1"] },
@@ -659,7 +670,8 @@ test("automatic scoring pauses on a batch with no usable scores and retries thos
 	await waitFor(() => requests.length === 3 && page.document.querySelectorAll(".yt-pilot-preview-blur").length === 2);
 	assert.deepEqual(requests[1], requests[0]);
 	assert.deepEqual(requests[2], ["Pilot title 16", "Pilot title 17"]);
-	assert.equal(status.textContent, "Automatic filtering enabled in this tab.");
+	assert.equal(status.textContent, "");
+	assert.equal(popup.querySelector("#pilot-auto-indicator").textContent, "On in this tab");
 	assert.equal(retry.hidden, true);
 });
 
@@ -745,7 +757,7 @@ test("disabling automatic filtering ignores pending scores and re-enabling reuse
 	toggle.click();
 	await waitFor(() => toggle.textContent === "Allow title sharing and enable");
 	pending(automaticTestResponse(items));
-	await waitFor(() => popup.querySelector("#pilot-auto-status").textContent.includes("disabled"));
+	assert.equal(popup.querySelector("#pilot-auto-indicator").textContent, "Off");
 	for (let attempts = 0; !(await session.get())[PILOT_METRICS_KEY] && attempts < 30; attempts++) await delay(10);
 	assert.equal((await session.get())[PILOT_METRICS_KEY].automaticBatches, 1);
 	assert.equal(page.document.querySelector(".yt-pilot-preview-blur"), null);
@@ -879,7 +891,7 @@ test("automatic scoring waits for a visible tab without using a batch slot for a
 	await waitFor(() => requests.length === 4 && page.document.querySelectorAll(".yt-pilot-preview-blur").length === 4);
 	assert.deepEqual(requests.map(batch => batch.length), [16, 16, 16, 16]);
 	assert.equal(new Set(requests.flat()).size, 64);
-	assert.equal(popup.querySelector("#pilot-auto-status").textContent, "Automatic filtering enabled in this tab.");
+	assert.equal(popup.querySelector("#pilot-auto-indicator").textContent, "On in this tab");
 });
 
 test("automatic scrolling scores near cards one batch at a time, preserves reveals, and caps work on the page", async (t) => {

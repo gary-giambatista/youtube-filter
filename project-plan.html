@@ -45,6 +45,7 @@
     h1 { font-size: clamp(2.6rem, 7.5vw, 5.7rem); letter-spacing: -.045em; margin: .68rem 0 1.1rem; }
     .lede { max-width: 49rem; font-size: clamp(1.05rem, 2vw, 1.31rem); }
     .meta { display: flex; flex-wrap: wrap; gap: .45rem 1.35rem; margin-top: 2rem; padding-top: .85rem; border-top: 1px solid #658777; font-size: .85rem; }
+    .meta a { color: var(--mint); }
     .layout { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: clamp(1.3rem, 5vw, 4.5rem); padding-block: 2.6rem 4rem; }
     nav { position: sticky; top: 1.3rem; align-self: start; }
     nav ul { list-style: none; padding: 0; border-top: 1px solid var(--line); margin-top: .6rem; }
@@ -60,7 +61,7 @@
     .findings > div { display: grid; grid-template-columns: minmax(7rem, 1fr) 3.25fr; gap: .3rem 1.2rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
     .findings dt { font-weight: 700; }
     .findings dd { margin: 0; }
-    .stack { display: grid; gap: .85rem; margin: .9rem 0; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; margin: .9rem 0; }
     .stack :is(h3, h4) { margin-bottom: .28rem; }
     .flow { background: #e8f0e4; color: #174536; padding: .68rem .9rem; margin: .9rem 0 1.1rem; font-weight: 650; }
     .sample { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin: 1rem 0; }
@@ -79,7 +80,7 @@
     .gate { font-weight: 650; color: var(--green); }
 
     @media (max-width: 48rem) {
-      .layout { grid-template-columns: 1fr; padding-top: 1.4rem; }
+      .layout { grid-template-columns: minmax(0, 1fr); padding-top: 1.4rem; }
       nav { position: static; }
       nav ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding-top: .3rem; }
       nav li { border: 0; }
@@ -87,13 +88,15 @@
     }
     @media (max-width: 34rem) {
       .wrap { width: min(100% - 1.65rem, 70rem); }
-      .findings > div, .sample { grid-template-columns: 1fr; }
+      .findings > div, .sample { grid-template-columns: minmax(0, 1fr); }
+      .host-table { overflow-x: auto; }
       th, td { padding-inline: .35rem; }
     }
     @media print {
       body, .hero { background: white; color: #111; font-size: 10pt; }
       .hero { padding: 0 0 .6rem; }
       .hero .eyebrow, .hero time { color: #222; }
+      .meta a { color: var(--green); }
       h1 { font-size: 31pt; margin-block: .3rem; }
       h2 { font-size: 20pt; break-after: avoid; }
       .layout { display: block; padding: .6rem 0; }
@@ -110,11 +113,12 @@
     <div class="wrap">
       <p class="eyebrow">YouFilter.ai</p>
       <h1>Revival plan</h1>
-      <p class="lede">Bring back negativity and Shorts filtering on YouTube’s home feed and watch-page recommendations. Restore the extension locally, then test Jev and launch a small hosted pilot.</p>
+      <p class="lede">YouFilter.ai is a Chrome extension for a calmer YouTube feed. It can blur or hide recommendations based on the negativity of their titles on Home and watch pages. Hide Shorts is a separate local control.</p>
       <div class="meta">
         <span><time datetime="2026-11-29">November 29, 2026</time></span>
         <span>Branch <code>revival/project-plan</code></span>
         <span>Baseline <code>9f136dc</code></span>
+        <a href="architecture.html">Architecture</a>
       </div>
     </div>
   </header>
@@ -130,7 +134,9 @@
         <li><a href="#jev">Jev and batching</a></li>
         <li><a href="#hosting">Hosting and cost</a></li>
         <li><a href="#milestones">Milestones</a></li>
+        <li><a href="#base-release-checklist">Base release checklist</a></li>
         <li><a href="#store-review">Chrome Web Store review</a></li>
+        <li><a href="#marketing-release">Website release handoff</a></li>
         <li><a href="#premium">Accounts and Premium</a></li>
       </ul>
     </nav>
@@ -526,12 +532,25 @@
         <h2 id="milestones-title">Milestones</h2>
         <ol class="steps">
           <li><h3>Recover the extension with a local mock</h3><p>Build and load unpacked in a test profile. Capture DOM fixtures, then fix discovery, navigation, and filter state. Use mocked delayed and partial responses.</p><p class="gate">Done when home and watch work on first load, scroll, category switches, and back navigation. Popup settings apply immediately and an offline backend leaves regular cards usable.</p></li>
-          <li><h3>Evaluate Jev and settle the batch size</h3><p>Get an account key for the local trial, write and label the rubric, and run single-title and small-batch comparisons on the same fixtures. Choose the model, threshold, and batch size from the results.</p><p class="gate">Done when the held-out comparison meets the quality gates, or the service uses the paced single-title fallback with a documented call budget.</p></li>
+          <li><h3>Evaluate Jev and settle the batch size</h3><p>Compare the single-title baseline with 16-title batches using independent labels. Choose the lowest-cost passing approach for the public Worker.</p><p class="gate">Both batch orders must pass the quality checks in the base release checklist.</p></li>
           <li><h3>Wire the typed API and launch a private pilot</h3><p>Add the Worker, versioned API, browser cache, timeout policy, and request metrics. Verify contract handling for missing results, duplicate titles, <code>429</code>s, and service-worker restarts. Test an unpacked build against the hosted endpoint.</p><p class="gate">Done when real titles flow end to end, both cache hits and request counts match expectations, and a provider outage leaves the feed usable.</p></li>
-          <li><h3>Refresh the extension popup</h3><p>The private pilot puts Hide Shorts and Negativity filtering first. The collapsed Developer tools panel contains manual scoring, simulation, metrics, and Blind review. Verify the regular release ZIP contains the user-facing controls and the developer tools stay in pilot builds.</p></li>
+          <li><h3>Refresh the extension popup</h3><p>The popup leads with Negativity filtering and shows whether it is active in the current tab. The title-sharing disclosure is open before consent and remains available afterward. Hide Shorts has a single switch. Developer tools contains the live page counts, scoring, simulation, metrics, and Blind review. Verify the regular release ZIP contains the user-facing controls.</p></li>
           <li><h3>Qualify automatic negativity filtering</h3><p>The private pilot names the data, recipients, purpose, and tab scope before testers can allow title sharing. Turning it off restores filtered recommendations and prevents queued batches from sending titles. The popup shows the local reset time for the daily limit. A rejected token or failed automatic batch can be retried from the popup within the page’s batch limit.</p><p class="gate">Verify fresh holdout results. Gary submitted the TypeSafe zero data retention request. Confirm Jev API coverage and activation before finalizing the privacy disclosure. See the <a href="README.md#data-handling-for-release-review">data-handling notes</a>.</p></li>
           <li><h3>Prepare the Chrome Web Store update</h3><p>The <a href="#negativity-store-draft">negativity release draft</a> covers the listing, reviewer steps, and privacy disclosures. The 0.3.1 test ZIP verified the redesigned popup, local Shorts behavior, and v0.2 preference compatibility.</p><p class="gate">Ready for submission after negativity passes release checks, the owner confirms the store version, and the live policy, listing, and screenshots describe the packaged release.</p></li>
           <li><h3>Add custom tags and Premium</h3><p>Use the built-in negativity filter as the baseline for user-defined tags. Build the <a href="#premium">website sign-in, checkout, and extension access flow</a> when custom tags are ready.</p></li>
+        </ol>
+      </section>
+
+      <section id="base-release-checklist" aria-labelledby="base-release-title">
+        <h2 id="base-release-title">Base release checklist</h2>
+        <p>The free release uses negativity as its sole title-based filter. Existing Hide Shorts stays available as a local switch. Users enable negativity filtering with per-tab consent. Relax, custom tags, accounts, and payments are later work.</p>
+        <ol class="steps">
+          <li><h3>Qualify the scorer</h3><p>Get an independent pass using the Normal rubric, then run the pinned benchmark on the fresh packet. Require at least 90% precision in both 16-title batch orders and complete answers with the expected IDs. Allow up to a two-percentage-point increase in false-positive rate and a two-point drop in recall from the single-title baseline. Compare requests and input tokens per 1,000 uncached titles for the passing approaches. <a href="README.md#prepare-a-fresh-blind-review">Holdout instructions</a></p></li>
+          <li><h3>Verify the public scoring service</h3><p>Deploy the passing approach behind the production endpoint with token-free opt-in, rate limiting, and a shared daily scoring cap. Reserve capacity before each Jev call, including follow-ups. Verify deduplication, missing answers, cooldowns, the pause switch, and rollback. Keep credentials server-side. <a href="architecture.html#public-scoring">Public scoring design</a></p></li>
+          <li><h3>Package the exact release</h3><p>Confirm the existing Chrome Web Store item and version before picking the next version. Build a new ZIP with the public scoring host, minimum permissions, and bundled user-facing controls. Verify the package contains the working negativity filter and keep the pilot tools in their private build. Record the ZIP checksum and production Worker version. <a href="https://developer.chrome.com/docs/webstore/update">Chrome Web Store update steps</a></p></li>
+          <li><h3>Smoke-test the ZIP in Chrome</h3><p>Use a fresh profile and an upgrade profile with saved settings. Confirm title sharing starts off on install and upgrade. Cover populated Home and Watch, scrolling, tab isolation, strength changes, blur, hide, reveal, and local Shorts. Test an outage and an exhausted allowance so new cards stay usable and the popup explains how to recover.</p></li>
+          <li><h3>Finalize privacy and the Store listing</h3><p>Confirm TypeSafe’s zero data retention for Jev request content. Publish the policy URL for the new version before review. Match the consent text, permissions, listing, screenshots, and reviewer instructions to the exact ZIP. Verify that a reviewer can exercise the filter from a fresh profile. <a href="#negativity-store-draft">Listing and review draft</a> <a href="https://developer.chrome.com/docs/webstore/cws-dashboard-privacy">Chrome privacy fields</a></p></li>
+          <li><h3>Coordinate the public launch</h3><p>Submit the update for review with deferred publishing so the site and extension can go live together. Check the approved listing and ZIP before publishing. Once the Store shows the new version, deploy the prepared homepage and verify the install and privacy links. Watch aggregate Worker failures, limits, and usage after launch. <a href="https://developer.chrome.com/docs/webstore/publish#deferred-publishing-option">Deferred publishing</a> <a href="#marketing-release">Website handoff</a></p></li>
         </ol>
       </section>
 
@@ -602,6 +621,17 @@
         </div>
       </section>
 
+      <section id="marketing-release" aria-labelledby="marketing-release-title">
+        <h2 id="marketing-release-title">Website release handoff</h2>
+        <p class="callout notice">The December 7 audit found that production still serves <code>main</code> at <code>ea108a0</code>. The public homepage uses the older copy, and its March 2025 privacy policy describes a one-year response cache. The <code>/privacy-policy/shorts</code> route currently returns 404. <a href="https://youfilter.vercel.app/">Live homepage</a> <a href="https://youfilter.vercel.app/privacy-policy">Live policy</a> <a href="https://github.com/gary-giambatista/youfilter/commit/ea108a0035e0b66713fbebddd7599830c828b2bf">Production source</a></p>
+        <p>The separate <code>gary-giambatista/youfilter</code> repository has a ready Vercel preview for <code>revival/shorts-first-site</code> at <code>7266fae</code>. That branch is three commits ahead of <code>main</code> and was prepared for the local Shorts build. Use it as the starting point for the negativity launch page. <a href="https://github.com/gary-giambatista/youfilter/compare/main...revival/shorts-first-site">Marketing branch changes</a></p>
+        <ol class="steps">
+          <li><h3>Prepare the launch preview</h3><p>Show free negativity filtering, tab opt-in, and the blur and reveal controls from the exact Store build. Include Hide Shorts as a secondary local control, the correct Store install link, and the release policy. Test the homepage and privacy links signed out on desktop and mobile. Confirm the production build can be triggered by a GitHub identity with access to the Vercel project. <a href="https://vercel.com/docs/deployments/troubleshoot-project-collaboration">Vercel deployment author troubleshooting</a></p></li>
+          <li><h3>Publish the versioned privacy policy before review</h3><p>Give the new ZIP a policy URL that describes its verified data flow, recipients, retention, and controls. Keep the policy that covers the previous release available while users upgrade. Use the new policy URL in the Store dashboard and verify it in a signed-out browser.</p></li>
+          <li><h3>Publish the homepage when the Store update is live</h3><p>Once the listing shows the new version, release the verified marketing changes to Vercel. Confirm the production domain serves the intended commit, the install button opens the existing Store item, and the screenshots and privacy link match the release. Record the production URL and rollback target alongside the Store version.</p></li>
+        </ol>
+      </section>
+
       <section id="premium" aria-labelledby="premium-title">
         <h2 id="premium-title">Accounts and Premium</h2>
         <p class="notice">Offer Shorts and the built-in negativity filter as the free baseline. Add sign-in and billing when custom semantic tags are ready.</p>
@@ -630,6 +660,15 @@
             </ul>
             <p>Clerk is a strong alternative if prebuilt auth screens and session sync between the site and extension are the priority. Its Chrome SDK is React-oriented, while the current popup uses plain TypeScript. Supabase also provides the Postgres database this flow needs. <a href="https://clerk.com/docs/reference/chrome-extension/overview">Clerk Chrome SDK</a> · <a href="https://clerk.com/docs/guides/sessions/sync-host">Clerk session sync</a></p>
             <p>Start by testing the installed extension ID and the exact Chrome callback against a test auth project. Supabase pauses inactive Free projects, so choose a production tier that stays available before accepting payments. Verify purchase, duplicate billing events, cancellation, and a second installation with the same account. <a href="https://supabase.com/pricing">Supabase pricing and availability</a></p>
+          </div>
+          <div>
+            <h3>Delivery order</h3>
+            <ol>
+              <li><strong>Validate custom tags.</strong> Prototype one user-created tag with an explicit description, sample matches, and preview before filtering. Test unrelated and ambiguous titles and measure usage with multiple tags before setting the included allowance.</li>
+              <li><strong>Prove the account link in a test project.</strong> Inventory the paused Supabase backup and restore legacy data only if it is needed. Verify website sign-in, the extension callback, account switching, and tag access on a second device. Store each user’s tags and entitlements under their account in Postgres.</li>
+              <li><strong>Exercise payments in Stripe test mode.</strong> Verify Checkout, billing portal, signed webhook reconciliation, and expiry. Check that duplicate or out-of-order events cannot grant extra access, and that the Worker enforces the subscription and scoring allowance for custom tags.</li>
+              <li><strong>Release Premium after a small pilot.</strong> Measure scoring cost and tolerance for false matches, then choose pricing and the included allowance. Verify the upgrade and cancellation flows in the exact builds. Keep the free negativity filter available without account setup.</li>
+            </ol>
           </div>
         </div>
       </section>

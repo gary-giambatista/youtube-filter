@@ -105,8 +105,8 @@ test("the production build preserves v0.2 settings and only runs local Shorts fi
 	const popup = openPopup();
 	assert.equal(popup.querySelector("#pilot, #negativity-filter"), null);
 	assert.match(popup.body.textContent, /Negative video filtering is currently unavailable/);
-	await waitFor(() => popup.querySelector("#shorts-filter .toggle-status").textContent === "Disabled");
 	const shorts = popup.querySelector("#shorts-filter input");
+	await waitFor(() => !shorts.checked);
 	const shelf = page.document.querySelector("ytd-reel-shelf-renderer");
 	assert.equal(shorts.checked, false);
 	assert.equal(shelf.classList.contains("yt-short-filter-on"), false);

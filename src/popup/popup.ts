@@ -30,14 +30,15 @@ async function initialize() {
 }
 
 async function initializeScoring() {
-	const section = document.querySelector<HTMLElement>("#pilot");
-	const dailyLimitStatus = section?.querySelector<HTMLElement>("#pilot-daily-limit");
-	const automaticDestination = section?.querySelector("#pilot-auto-destination");
-	if (!section || !dailyLimitStatus || !automaticDestination) return;
+	const section = document.querySelector<HTMLElement>("main");
+	const panel = section?.querySelector<HTMLElement>("#pilot");
+	const dailyLimitStatus = panel?.querySelector<HTMLElement>("#pilot-daily-limit");
+	const automaticDestination = panel?.querySelector("#pilot-auto-destination");
+	if (!section || !panel || !dailyLimitStatus || !automaticDestination) return;
 	const local = __YOUFILTER_PILOT_ORIGIN__ === LOCAL_PILOT_ORIGIN;
 	automaticDestination.textContent = !__YOUFILTER_PILOT__ ? "the local scoring fixture on this device"
 		: local ? "the local YouFilter scoring server and TypeSafe" : "the YouFilter scoring server on Cloudflare and TypeSafe";
-	section.hidden = false;
+	panel.hidden = false;
 	const showDailyLimit = watchDailyLimit(dailyLimitStatus);
 	if (!__YOUFILTER_PILOT__) {
 		initializeAutomaticOptions(section);
@@ -70,8 +71,6 @@ async function initializeScoring() {
 	}
 	const saved: Record<string, unknown> = await chrome.storage.session.get(PILOT_TOKEN_KEY).catch(() => ({}));
 	if (isPilotToken(saved[PILOT_TOKEN_KEY])) tokenField.value = saved[PILOT_TOKEN_KEY];
-	const access = tokenField.closest("details");
-	if (access) access.open = !tokenField.value;
 	void initializeAutomaticToggle(section, tokenField);
 	await refreshMetrics?.();
 	await restore();
@@ -223,13 +222,24 @@ async function initializeAutomaticToggle(section: HTMLElement, tokenField?: HTML
 	const button = details?.querySelector<HTMLButtonElement>("#pilot-auto-toggle");
 	const retry = details?.querySelector<HTMLButtonElement>("#pilot-auto-retry");
 	const status = details?.querySelector("#pilot-auto-status");
-	if (!details || !button || !retry || !status) return;
+	const sharing = details?.querySelector<HTMLDetailsElement>("#pilot-sharing");
+	const indicator = details?.querySelector<HTMLElement>("#pilot-auto-indicator");
+	if (!details || !button || !retry || !status || !sharing || !indicator) return;
 	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
 	const tabId = tab?.id;
 	if (tabId === undefined) return;
 	let enabled = await chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE, tabId }).catch(() => false) === true;
 	let failure: PilotAutomaticFailure | undefined;
 	const renderState = () => {
+		if (details.hasAttribute("data-enabled") !== enabled) {
+			sharing.open = !enabled;
+			if (enabled) button.removeAttribute("aria-describedby");
+			else button.setAttribute("aria-describedby", "pilot-auto-disclosure pilot-auto-scope");
+		}
+		details.toggleAttribute("data-enabled", enabled);
+		const state = enabled ? "On in this tab" : "Off";
+		if (indicator.textContent !== state) indicator.textContent = state;
+		indicator.hidden = false;
 		button.textContent = enabled ? "Disable in this tab" : "Allow title sharing and enable";
 		button.classList.toggle("primary", !enabled);
 		retry.hidden = !enabled || !failure?.canRetry;
@@ -242,7 +252,7 @@ async function initializeAutomaticToggle(section: HTMLElement, tokenField?: HTML
 			status.textContent = reason + next;
 			return;
 		}
-		status.textContent = enabled ? "Automatic filtering enabled in this tab." : "";
+		status.textContent = "";
 	};
 	let receivedFailure = false;
 	chrome.runtime.onMessage.addListener((message: unknown, sender) => {
@@ -280,7 +290,6 @@ async function initializeAutomaticToggle(section: HTMLElement, tokenField?: HTML
 			enabled = result;
 			if (!enabled) failure = undefined;
 			renderState();
-			if (!enabled) status.textContent = "Automatic filtering disabled in this tab.";
 		} catch {
 			status.textContent = "Could not update automatic filtering. Try again.";
 		} finally {
@@ -304,12 +313,12 @@ async function saveSettings(settings: Settings) {
 function bindToggle(selector: string, setting: "negativity" | "shorts", settings: Settings) {
 	const toggle = document.querySelector<HTMLInputElement>(`${selector} input[type="checkbox"]`);
 	const status = document.querySelector(`${selector} .toggle-status`);
-	if (!toggle || !status) return;
+	if (!toggle) return;
 	toggle.checked = settings[setting];
-	status.textContent = toggle.checked ? "Enabled" : "Disabled";
+	if (status) status.textContent = toggle.checked ? "Enabled" : "Disabled";
 	toggle.addEventListener("change", () => {
 		settings[setting] = toggle.checked;
-		status.textContent = toggle.checked ? "Enabled" : "Disabled";
+		if (status) status.textContent = toggle.checked ? "Enabled" : "Disabled";
 		void saveSettings(settings);
 	});
 }

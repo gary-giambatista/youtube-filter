@@ -30,7 +30,7 @@ To try the mock extension, run `npm run build:mock`, then load `dist-mock/` as a
 
 `npm run build` produces the regular-user build in `dist/`. It filters Shorts locally and displays that negative video filtering is currently unavailable. The package has no API host permission and omits the developer scoring tools. It reads the v0.2 Shorts preference and preserves saved negativity settings when users toggle Shorts. Automatic negativity filtering remains in development.
 
-The popup follows Chrome’s light or dark color preference. The whole **Hide Shorts** row activates the switch, and pressing Space toggles it when it has keyboard focus. Pilot builds use the same layout with a separate panel for scoring and review.
+The popup follows Chrome’s light or dark color preference. The whole **Hide Shorts** row activates the switch, and pressing Space toggles it when it has keyboard focus. The pilot shows **Negativity filtering** first, with its status for the current tab. After you enable it, the disclosure stays under **Title sharing**. **Filter settings**, **Pilot access**, and **Developer tools** open on demand.
 
 To smoke-test this build, load `dist/` in a Chrome test profile and refresh a YouTube Home or watch tab that has a Shorts shelf. Turn **Hide Shorts** off and on and confirm the shelf updates immediately. Reopen the popup to verify it remembers the setting. Run the hosted pilot separately when testing scores.
 
@@ -38,7 +38,9 @@ Run `npm run build:release:review` to preview the negativity release controls in
 
 For local release review, run `npm run package:extension -- --version 0.3.1` with the `zip` command available. It builds the regular-user extension in a temporary directory and writes `output/youfilter-0.3.1.zip`. The version applies to the archive, and the command preserves any existing ZIP with that version. Extract the ZIP and load the folder containing `manifest.json` for the same smoke test. Before submitting an update, verify that the archive's version is higher than the version on the Chrome Web Store dashboard. [Chrome Web Store packaging guide](https://developer.chrome.com/docs/webstore/prepare)
 
-The [revival plan](project-plan.html) tracks the remaining work. To run the live Jev benchmark, set `TYPESAFE_API_KEY` in your local environment or the git-ignored `.env.local` file and run `npm run eval:jev -- calibration 0.8`. The command sends only the synthetic calibration titles to TypeSafe and reports accuracy, incomplete answers, latency, rate-limit responses, and token usage by batch size. Review the labels and choose the threshold on calibration results before running `npm run eval:jev -- holdout <threshold>`. Reported IDs correspond to the one-based lines in `eval/titles.tsv`.
+The [revival plan](project-plan.html) tracks the remaining work. The [architecture](architecture.html) describes the builds, the scoring flow, and where data is stored.
+
+To run the live Jev benchmark, set `TYPESAFE_API_KEY` in your local environment or the git-ignored `.env.local` file and run `npm run eval:jev -- calibration 0.8`. The command sends only the synthetic calibration titles to TypeSafe and reports accuracy, incomplete answers, latency, rate-limit responses, and token usage by batch size. Review the labels and choose the threshold on calibration results before running `npm run eval:jev -- holdout <threshold>`. Reported IDs correspond to the one-based lines in `eval/titles.tsv`.
 
 For a public-title dataset, pass its TSV path as a third argument. Each row is the split (`calibration` or `holdout`), label (`flag` or `keep`), and title. Pass `negativity-v2` to test a narrower rubric or `negativity-choice-v1` to test categories of title framing. The default benchmark uses the original rubric for comparison. Reports include overall accuracy, the share of flags that matched the labels (precision), and the share of flagged labels that the model caught (recall).
 
