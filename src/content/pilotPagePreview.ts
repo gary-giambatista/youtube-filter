@@ -1,7 +1,7 @@
 import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_CONFIRM, PILOT_AUTO_FAILURE, PILOT_AUTO_SCORE, PILOT_AUTO_STATE,
-	PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
+	PILOT_BATCH_SIZE, PILOT_COLLECT, PILOT_PAGE_COUNTS, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotCooldown, readPilotPreviewOptions, readPilotPreviewRows,
-	type PilotAutomaticFailure, type PilotHoverMode, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState } from "../shared/pilot";
+	type PilotAutomaticFailure, type PilotHoverMode, type PilotPageCounts, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState } from "../shared/pilot";
 import { observePilotAutomaticOptions } from "../shared/pilotAutomaticOptions";
 import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { initializePilotHoverPreview } from "./pilotHoverPreview";
@@ -92,6 +92,7 @@ function sameVideo(video: Video | undefined, captured: Video) {
 export function initializePilotPagePreview() {
 	let activeFeed: Element | undefined;
 	let activeRoute = "";
+	let loadedCardCount: { feed: Element; count: number } | undefined;
 	let snapshot: Snapshot | undefined;
 	let lastAppliedSnapshot: Snapshot | undefined;
 	let activePreview: ActivePreview | undefined;
@@ -224,6 +225,23 @@ export function initializePilotPagePreview() {
 		syncThumbnailCovers();
 		updateRecovery();
 		scheduleAutomatic();
+	}
+
+	function pageCounts(): PilotPageCounts | undefined {
+		if (!isRecommendationRoute(location.pathname)) return;
+		const feed = findFeed(location.pathname);
+		const current = feed === activeFeed && activeRoute === recommendationRouteKey(location);
+		if (feed && loadedCardCount?.feed !== feed) {
+			let count = 0;
+			for (const _card of availableCards(feed)) count++;
+			loadedCardCount = { feed, count };
+		}
+		return {
+			loadedCards: feed ? loadedCardCount?.count ?? 0 : 0,
+			filteredCards: current ? displayed.size : 0,
+			automaticallyScoredTitles: current ? automaticPreview?.rows.length ?? 0 : 0,
+			automaticBatches: current ? automaticBatches : 0,
+		};
 	}
 
 	function applyPreview(element: Element, video: Video, effect: PilotPreviewEffect) {
@@ -429,6 +447,10 @@ export function initializePilotPagePreview() {
 			return;
 		}
 		if (!__YOUFILTER_PILOT__) return;
+		if (type === PILOT_PAGE_COUNTS) {
+			sendResponse(pageCounts() ?? null);
+			return;
+		}
 		if (type !== PILOT_COLLECT && type !== PILOT_PREVIEW_CAPTURE && type !== PILOT_PREVIEW_STATE
 			&& type !== PILOT_PREVIEW_CLEAR && type !== PILOT_PREVIEW_APPLY && type !== PILOT_PREVIEW_UPDATE) return;
 		synchronize(findFeed(location.pathname), recommendationRouteKey(location));
@@ -490,5 +512,10 @@ export function initializePilotPagePreview() {
 	void chrome.runtime.sendMessage({ type: PILOT_AUTO_STATE }).then((enabled: unknown) => {
 		if (!receivedAutomaticSetting && enabled === true) setAutomatic(true);
 	}).catch(() => {});
-	return { synchronize };
+	return {
+		synchronize(feed: Element | undefined, route: string, discoveredShorts?: ReadonlySet<Element>) {
+			if (__YOUFILTER_PILOT__) loadedCardCount = undefined;
+			synchronize(feed, route, discoveredShorts);
+		},
+	};
 }

@@ -12,7 +12,7 @@ import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
-import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_AUTO_STRENGTH_KEY, PILOT_COLLECT, PILOT_COOLDOWN_KEY, PILOT_HOVER_MODE_KEY,
+import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_AUTO_STRENGTH_KEY, PILOT_COLLECT, PILOT_COOLDOWN_KEY, PILOT_HOVER_MODE_KEY, PILOT_PAGE_COUNTS,
 	PILOT_PREVIEW_STATE, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
 import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
 import { createWorker } from "../worker/index.ts";
@@ -291,6 +291,58 @@ function automaticTestResponse(items) {
 function placeCard(page, card, top = 60, left = 32) {
 	card.getBoundingClientRect = () => new page.DOMRect(left, top, 240, 135);
 }
+
+test("the developer tools page counts follow loaded cards, automatic scores, and reveals", async (t) => {
+	const requests = [];
+	const { page, popup, openPopup } = setup(t, async (_url, { body }) => {
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		return automaticTestResponse(items);
+	}, 1);
+	const grid = page.document.querySelector("ytd-rich-grid-renderer");
+	const first = grid.firstElementChild;
+	placeCard(page, first);
+	grid.insertAdjacentHTML("beforeend", '<ytd-reel-shelf-renderer><a href="/shorts/clip">Shorts shelf</a></ytd-reel-shelf-renderer>');
+	const readCounts = (document) => ["loaded", "filtered", "automatic-score", "automatic-batch"]
+		.map((name) => document.querySelector(`#pilot-${name}-count`).textContent);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	assert.deepEqual(readCounts(popup), ["", "", "", ""]);
+	popup.querySelector("#pilot-tools").open = true;
+	await waitFor(() => readCounts(popup)[0] === "1");
+	assert.deepEqual(readCounts(popup), ["1", "0", "0", "0 of 4"]);
+	assert.deepEqual(requests, []);
+
+	popup.querySelector("#pilot-token").value = "page-counts-test-token";
+	toggle.click();
+	await waitFor(() => readCounts(popup)[1] === "1");
+	assert.deepEqual(readCounts(popup), ["1", "1", "1", "1 of 4"]);
+	const later = page.document.createElement("ytd-rich-item-renderer");
+	later.innerHTML = '<h3><a href="/watch?v=123456789ab">Later recommendation</a></h3>';
+	placeCard(page, later, page.innerHeight + 900);
+	grid.append(later);
+	await waitFor(() => readCounts(popup)[0] === "2");
+	assert.deepEqual(readCounts(popup), ["2", "1", "1", "1 of 4"]);
+
+	placeCard(page, later);
+	page.dispatchEvent(new page.Event("scroll"));
+	await waitFor(() => readCounts(popup)[2] === "2");
+	assert.deepEqual(readCounts(popup), ["2", "2", "2", "2 of 4"]);
+	first.querySelector("button").click();
+	await waitFor(() => readCounts(popup)[1] === "1");
+	assert.deepEqual(readCounts(popup), ["2", "1", "2", "2 of 4"]);
+	assert.deepEqual(requests, [["Pilot title 0"], ["Later recommendation"]]);
+
+	const reopened = openPopup();
+	await waitFor(() => !reopened.querySelector("#pilot-auto-toggle").disabled);
+	reopened.querySelector("#pilot-tools").open = true;
+	await waitFor(() => readCounts(reopened)[0] === "2");
+	assert.deepEqual(readCounts(reopened), ["2", "1", "2", "2 of 4"]);
+	page.history.pushState(null, "", "/results?search_query=fixture");
+	page.document.dispatchEvent(new page.Event("yt-navigate-finish"));
+	await waitFor(() => reopened.querySelector("#pilot-page-counts-values").hidden);
+	assert.match(reopened.querySelector("#pilot-page-counts-status").textContent, /YouTube Home or watch page/);
+});
 
 test("automatic scoring opts in per tab, handles navigation, and uses the reveal controls", async (t) => {
 	const requests = [];
@@ -1516,9 +1568,10 @@ test("the local release review enables automatic filtering without pilot tools o
 	const build = await buildFixture(t, "release-review", { YOUFILTER_PILOT_ORIGIN: "https://unused.example.com" });
 	assert.deepEqual(build.manifest.host_permissions, ["http://127.0.0.1/*"]);
 	assert.match(build.manifest.name, /local release review/);
-	assert.doesNotMatch(build.popupHtml, /id="pilot-(?:token|tools|simulate|metrics|review)"/);
+	assert.doesNotMatch(build.popupHtml, /id="pilot-(?:token|tools|simulate|metrics|review|page-counts)"/);
 	assert.doesNotMatch(build.popupScript, /Simulated scores|pilot-score-submit/);
 	assert.doesNotMatch(build.contentScript, /youfilterPilotCollect|youfilterPilotPreviewCapture/);
+	assert.ok(!build.contentScript.includes(PILOT_PAGE_COUNTS));
 	assert.doesNotMatch(build.backgroundScript, /youfilterPilotScore|pilotReviewScored:|pilotMetricsV1/);
 	const requests = [];
 	const { page, popup, session, backgroundPort } = setup(t, async (url, { body, headers }) => {

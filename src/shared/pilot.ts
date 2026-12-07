@@ -23,6 +23,14 @@ export const PILOT_PREVIEW_APPLY = "youfilterPilotPreviewApply";
 export const PILOT_PREVIEW_UPDATE = "youfilterPilotPreviewUpdate";
 export const PILOT_PREVIEW_CLEAR = "youfilterPilotPreviewClear";
 export const PILOT_PREVIEW_STATE = "youfilterPilotPreviewState";
+export const PILOT_PAGE_COUNTS = "youfilterPilotPageCounts";
+
+export type PilotPageCounts = {
+	loadedCards: number;
+	filteredCards: number;
+	automaticallyScoredTitles: number;
+	automaticBatches: number;
+};
 
 export type PilotPreviewEffect = "blur" | "hide";
 export const PILOT_HOVER_MODE_KEY = "youfilterPilotHoverMode";

@@ -210,8 +210,10 @@ button.primary:hover:not(:disabled) { opacity: .89; background: var(--button); }
 .pilot-card-body details { border-block-start: 1px solid var(--line); padding-block-start: 8px; }
 .pilot-card-body details > :not(summary) { margin-block-start: 8px; }
 #pilot-review-titles select { display: block; margin-block-start: 4px; }
-#pilot-metrics dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 12px; }
-#pilot-metrics dd { text-align: end; }
+#pilot-metrics dl, #pilot-page-counts dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 12px; }
+#pilot-metrics dd, #pilot-page-counts dd { text-align: end; font-variant-numeric: tabular-nums; }
+#pilot-page-counts { padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; }
+#pilot-page-counts h3 { margin: 0 0 5px; font-size: 13px; }
 
 .options-container { display: grid; gap: 8px; padding: 0 12px 12px; }
 .options-container fieldset { min-inline-size: 0; border: 1px solid var(--line); border-radius: 8px; }

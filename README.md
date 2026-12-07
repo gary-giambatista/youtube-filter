@@ -71,6 +71,8 @@ In a pilot build, open a YouTube Home or watch page. In the **Negativity filteri
 
 If Home shows no recommendations, open a watch page in the same tab. The pilot starts when recommendations are available and uses the tab’s existing consent.
 
+Open **Developer tools → This page** to see how many regular video cards are loaded, how many are blurred or hidden, and how many titles have received automatic scores on the current page. The counts refresh while Developer tools is open, including when you reopen the popup after scrolling. **Automatic batches used** shows progress toward the four-batch page limit. Reading the counts makes no scoring requests.
+
 Open **Filter settings** to select Weak, Normal, or Strong under **Match strength**. Choose **Blur** or **Hide completely** under **Flagged cards**. For blurred cards, choose **Blur** or **Show normally** for hover previews. The defaults are Normal strength and blur for cards and previews. The pilot saves these choices on the device and reapplies existing scores locally when they change. Revealed cards stay visible for the page. Each tab still needs its own opt-in.
 
 Use **Show this video** to reveal a blurred card. Use **Show** next to the hidden count to restore hidden cards. **Disable in this tab** clears automatic filtering and stops queued batches from sharing titles. Requests already sent may finish, and the extension can reuse their cached scores if you re-enable filtering. The page's four-batch limit survives toggling the pilot off and on. The opt-in ends when the tab closes or the extension session ends.

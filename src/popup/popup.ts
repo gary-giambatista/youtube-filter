@@ -6,6 +6,7 @@ import { observePilotAutomaticOptions, PILOT_AUTOMATIC_OPTION_KEYS } from "../sh
 import { NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
 import { rememberScoredTitles } from "../shared/pilotReviewStorage";
 import { initializePilotMetrics } from "./pilotMetrics";
+import { initializePilotPageCounts } from "./pilotPageCounts";
 import { initializePilotReview } from "./pilotReview";
 import { capturePilotPreview, initializePilotScorePreview } from "./pilotScorePreview";
 
@@ -54,6 +55,7 @@ async function initializeScoring() {
 	if (!form || !tokenField || !button || !simulate || !status || !list || !destination) return;
 	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
 	const workerName = local ? "local Worker" : "hosted Worker";
+	initializePilotPageCounts(section);
 	const refreshMetrics = initializePilotMetrics(section, local ? "local" : "hosted");
 	const refreshReview = initializePilotReview(section);
 	const { showScores, restore, setAutomaticOptions } = initializePilotScorePreview(section, list);

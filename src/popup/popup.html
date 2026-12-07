@@ -143,6 +143,16 @@
       <details id="pilot-tools" class="panel pilot-card">
         <summary>Developer tools</summary>
         <div class="pilot-card-body">
+          <section id="pilot-page-counts" aria-labelledby="pilot-page-counts-title">
+            <h3 id="pilot-page-counts-title">This page</h3>
+            <dl id="pilot-page-counts-values" hidden>
+              <dt>Loaded video cards</dt><dd id="pilot-loaded-count"></dd>
+              <dt>Blurred or hidden cards</dt><dd id="pilot-filtered-count"></dd>
+              <dt>Titles scored automatically</dt><dd id="pilot-automatic-score-count"></dd>
+              <dt>Automatic batches used</dt><dd id="pilot-automatic-batch-count"></dd>
+            </dl>
+            <p id="pilot-page-counts-status" role="status">Checking this tab…</p>
+          </section>
           <p>Score up to 16 recommendations in this tab. Uncached titles go to <span id="pilot-destination"></span> and TypeSafe.</p>
           <form id="pilot-score-form">
             <button id="pilot-score-submit" class="primary" type="submit" disabled>Score recommendations</button>
