@@ -10,6 +10,7 @@ import { initializePilotReview } from "./pilotReview";
 import { capturePilotPreview, initializePilotScorePreview } from "./pilotScorePreview";
 
 declare const __YOUFILTER_PILOT__: boolean;
+declare const __YOUFILTER_AUTOMATIC__: boolean;
 declare const __YOUFILTER_PILOT_ORIGIN__: string;
 declare const __YOUFILTER_MOCK__: boolean;
 
@@ -17,8 +18,8 @@ async function initialize() {
 	const stored: Record<string, unknown> = await chrome.storage.local.get(SETTINGS_KEY).catch(() => ({}));
 	const settings = readSettings(stored[SETTINGS_KEY]);
 	bindToggle("#shorts-filter", "shorts", settings);
-	if (__YOUFILTER_PILOT__) {
-		void initializePilot();
+	if (__YOUFILTER_AUTOMATIC__) {
+		void initializeScoring();
 	}
 	if (__YOUFILTER_MOCK__) {
 		bindToggle("#negativity-filter", "negativity", settings);
@@ -27,24 +28,32 @@ async function initialize() {
 	}
 }
 
-async function initializePilot() {
+async function initializeScoring() {
 	const section = document.querySelector<HTMLElement>("#pilot");
-	const form = section?.querySelector("#pilot-score-form");
-	const tokenField = section?.querySelector<HTMLInputElement>("#pilot-token");
-	const button = form?.querySelector("button");
-	const simulate = section?.querySelector<HTMLButtonElement>("#pilot-simulate");
-	const status = section?.querySelector("#pilot-status");
 	const dailyLimitStatus = section?.querySelector<HTMLElement>("#pilot-daily-limit");
-	const list = section?.querySelector("#pilot-results");
-	const destination = section?.querySelector("#pilot-destination");
 	const automaticDestination = section?.querySelector("#pilot-auto-destination");
-	if (!section || !form || !tokenField || !button || !simulate || !status || !dailyLimitStatus || !list || !destination || !automaticDestination) return;
+	if (!section || !dailyLimitStatus || !automaticDestination) return;
 	const local = __YOUFILTER_PILOT_ORIGIN__ === LOCAL_PILOT_ORIGIN;
-	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
-	automaticDestination.textContent = local ? "the local YouFilter scoring server" : "the YouFilter scoring server on Cloudflare";
-	const workerName = local ? "local Worker" : "hosted Worker";
+	automaticDestination.textContent = !__YOUFILTER_PILOT__ ? "the local scoring fixture on this device"
+		: local ? "the local YouFilter scoring server and TypeSafe" : "the YouFilter scoring server on Cloudflare and TypeSafe";
 	section.hidden = false;
 	const showDailyLimit = watchDailyLimit(dailyLimitStatus);
+	if (!__YOUFILTER_PILOT__) {
+		initializeAutomaticOptions(section);
+		void initializeAutomaticToggle(section);
+		return;
+	}
+
+	const form = section.querySelector("#pilot-score-form");
+	const tokenField = section.querySelector<HTMLInputElement>("#pilot-token");
+	const button = form?.querySelector("button");
+	const simulate = section.querySelector<HTMLButtonElement>("#pilot-simulate");
+	const status = section.querySelector("#pilot-status");
+	const list = section.querySelector("#pilot-results");
+	const destination = section.querySelector("#pilot-destination");
+	if (!form || !tokenField || !button || !simulate || !status || !list || !destination) return;
+	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
+	const workerName = local ? "local Worker" : "hosted Worker";
 	const refreshMetrics = initializePilotMetrics(section, local ? "local" : "hosted");
 	const refreshReview = initializePilotReview(section);
 	const { showScores, restore, setAutomaticOptions } = initializePilotScorePreview(section, list);
@@ -170,7 +179,7 @@ function watchDailyLimit(status: HTMLElement) {
 	return show;
 }
 
-function initializeAutomaticOptions(section: HTMLElement, onChange: (options: PilotPreviewOptions) => void) {
+function initializeAutomaticOptions(section: HTMLElement, onChange?: (options: PilotPreviewOptions) => void) {
 	const strength = section.querySelector<HTMLSelectElement>("#pilot-auto-strength");
 	const effect = section.querySelector<HTMLSelectElement>("#pilot-auto-effect");
 	const hover = section.querySelector<HTMLSelectElement>("#pilot-auto-hover");
@@ -203,11 +212,11 @@ function initializeAutomaticOptions(section: HTMLElement, onChange: (options: Pi
 		}
 		saved = options;
 		hoverOptions.hidden = options.effect === "hide";
-		onChange(options);
+		onChange?.(options);
 	});
 }
 
-async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLInputElement) {
+async function initializeAutomaticToggle(section: HTMLElement, tokenField?: HTMLInputElement) {
 	const details = section.querySelector<HTMLDetailsElement>("#pilot-auto");
 	const button = details?.querySelector<HTMLButtonElement>("#pilot-auto-toggle");
 	const retry = details?.querySelector<HTMLButtonElement>("#pilot-auto-retry");
@@ -223,10 +232,11 @@ async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLI
 		button.classList.toggle("primary", !enabled);
 		retry.hidden = !enabled || !failure?.canRetry;
 		if (enabled && failure) {
-			const reason = failure.reason === "token" ? "The scoring server rejected the pilot token."
+			const tokenRejected = __YOUFILTER_PILOT__ && failure.reason === "token";
+			const reason = tokenRejected ? "The scoring server rejected the pilot token."
 				: "Automatic scoring paused because the scoring service is unavailable.";
 			const next = !failure.canRetry ? " This page has reached its scoring limit."
-				: failure.reason === "token" ? " Enter the current token, then retry." : "";
+				: tokenRejected ? " Enter the current token, then retry." : "";
 			status.textContent = reason + next;
 			return;
 		}
@@ -251,15 +261,16 @@ async function initializeAutomaticToggle(section: HTMLElement, tokenField: HTMLI
 		}).catch(() => {});
 	}
 	const update = async (nextEnabled: boolean) => {
-		const token = tokenField.value.trim();
-		if (nextEnabled && !isPilotToken(token)) {
+		const token = tokenField?.value.trim();
+		if (__YOUFILTER_PILOT__ && tokenField && nextEnabled && !isPilotToken(token)) {
 			status.textContent = "Enter a valid pilot token first.";
 			focusPilotToken(tokenField);
 			return;
 		}
 		button.disabled = retry.disabled = true;
 		try {
-			const result: unknown = await chrome.runtime.sendMessage({ type: PILOT_AUTO_SET, tabId, enabled: nextEnabled, token });
+			const result: unknown = await chrome.runtime.sendMessage({ type: PILOT_AUTO_SET, tabId, enabled: nextEnabled,
+				...(__YOUFILTER_PILOT__ && { token }) });
 			if (typeof result !== "boolean") {
 				status.textContent = "Open or refresh a YouTube Home or watch page.";
 				return;

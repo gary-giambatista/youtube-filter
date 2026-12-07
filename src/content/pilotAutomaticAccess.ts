@@ -3,7 +3,9 @@ import { isPilotToken, PILOT_AUTO_CHANGED, PILOT_AUTO_CONFIRM, PILOT_AUTO_SCORE,
 import { rememberScoredTitles } from "../shared/pilotReviewStorage";
 import { isRecommendationRoute } from "./youtube";
 
-type Grant = { id: string; token: string };
+declare const __YOUFILTER_PILOT__: boolean;
+
+type Grant = { id: string; token?: string };
 const storageKey = (tabId: number) => `pilotAutomatic:${tabId}`;
 
 function isTabId(value: unknown): value is number {
@@ -17,12 +19,13 @@ function isYouTubeFrame(sender: chrome.runtime.MessageSender) {
 async function readGrant(tabId: number): Promise<Grant | undefined> {
 	const key = storageKey(tabId);
 	const value: unknown = (await chrome.storage.session.get(key))[key];
-	if (value && typeof value === "object" && "id" in value && typeof value.id === "string"
-		&& "token" in value && isPilotToken(value.token)) return { id: value.id, token: value.token };
+	if (!value || typeof value !== "object" || !("id" in value) || typeof value.id !== "string") return;
+	if (!__YOUFILTER_PILOT__) return { id: value.id };
+	if ("token" in value && isPilotToken(value.token)) return { id: value.id, token: value.token };
 }
 
 export function initializePilotAutomaticAccess(score: (
-	titles: string[], token: string, hasConsent: () => Promise<boolean>,
+	titles: string[], token: string | undefined, hasConsent: () => Promise<boolean>,
 ) => Promise<PilotResponse>) {
 	async function configure(tabId: number, enabled: boolean, token: unknown) {
 		const key = storageKey(tabId);
@@ -31,13 +34,14 @@ export function initializePilotAutomaticAccess(score: (
 			await chrome.tabs.sendMessage(tabId, { type: PILOT_AUTO_CHANGED, enabled: false }, { frameId: 0 }).catch(() => {});
 			return false;
 		}
-		if (!isPilotToken(token)) return null;
-		const grant = { id: crypto.randomUUID(), token };
+		const pilotToken = __YOUFILTER_PILOT__ && isPilotToken(token) ? token : undefined;
+		if (__YOUFILTER_PILOT__ && !pilotToken) return null;
+		const grant: Grant = { id: crypto.randomUUID(), ...(pilotToken && { token: pilotToken }) };
 		await chrome.storage.session.set({ [key]: grant });
 		const accepted = await chrome.tabs.sendMessage(tabId, { type: PILOT_AUTO_CHANGED, enabled: true }, { frameId: 0 })
 			.catch(() => false);
 		if (accepted === true) {
-			await chrome.storage.session.set({ [PILOT_TOKEN_KEY]: token });
+			if (pilotToken) await chrome.storage.session.set({ [PILOT_TOKEN_KEY]: pilotToken });
 			return true;
 		}
 		if ((await readGrant(tabId))?.id === grant.id) await chrome.storage.session.remove(key);
@@ -55,7 +59,7 @@ export function initializePilotAutomaticAccess(score: (
 		};
 		const result = await score(titles, grant.token, authorizeUpload);
 		if (!await hasConsent()) return null;
-		if ("rows" in result) {
+		if (__YOUFILTER_PILOT__ && "rows" in result) {
 			await rememberScoredTitles(result.rows.flatMap(({ title, score }) => score ? [title] : []));
 		}
 		return await hasConsent() ? result : null;

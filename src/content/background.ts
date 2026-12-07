@@ -8,6 +8,7 @@ import { openPilotScoreCache, pilotScoreCacheScope } from "./pilotScoreCache";
 
 declare const __YOUFILTER_MOCK__: boolean;
 declare const __YOUFILTER_PILOT__: boolean;
+declare const __YOUFILTER_AUTOMATIC__: boolean;
 declare const __YOUFILTER_PILOT_ORIGIN__: string;
 
 const PILOT_SCORE_URL = __YOUFILTER_PILOT_ORIGIN__ + PILOT_SCORE_PATH;
@@ -34,8 +35,10 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 	sendResponse({ results: {} } satisfies ClassificationResponse);
 });
 
-if (__YOUFILTER_PILOT__) {
+if (__YOUFILTER_AUTOMATIC__) {
 	initializePilotAutomaticAccess(scoreAndRecordPilotTitles);
+}
+if (__YOUFILTER_PILOT__) {
 	chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
 		if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
 		if (!message || typeof message !== "object" || !("type" in message) || message.type !== PILOT_SCORE
@@ -63,11 +66,12 @@ function pausePilotScoring(next: PilotCooldown) {
 	return updated;
 }
 
-async function scoreAndRecordPilotTitles(titles: string[], token: string, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
+async function scoreAndRecordPilotTitles(titles: string[], token: string | undefined, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
 	const metrics = { ...EMPTY_PILOT_METRICS, scoringClicks: Number(!hasConsent),
 		automaticBatches: Number(!!hasConsent), titlesChecked: titles.length };
 	const result: PilotResponse = await scorePilotTitles(titles, token, metrics, hasConsent)
 		.catch(() => ({ error: "unavailable" }));
+	if (!__YOUFILTER_PILOT__) return result;
 	const scored = "rows" in result ? result.rows.filter(({ score }) => score).length : 0;
 	metrics.cacheHits = "rows" in result ? result.cachedCount : 0;
 	metrics.unavailableScores = titles.length - scored;
@@ -81,7 +85,7 @@ async function scoreAndRecordPilotTitles(titles: string[], token: string, hasCon
 	return result;
 }
 
-async function scorePilotTitles(titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
+async function scorePilotTitles(titles: string[], token: string | undefined, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
 	const scope = await pilotScoreCacheScope(PILOT_SCORE_URL, token);
 	const active = activePilotScores.get(scope) ?? { cacheKey: scope, pending: new Map(), callers: 0, revision: 0 };
 	activePilotScores.set(scope, active);
@@ -111,7 +115,7 @@ async function scorePilotTitles(titles: string[], token: string, metrics: PilotM
 	}
 }
 
-async function scoreCachedPilotTitles(active: PilotScoreScope, revision: number, titles: string[], token: string, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
+async function scoreCachedPilotTitles(active: PilotScoreScope, revision: number, titles: string[], token: string | undefined, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
 	const isCurrent = () => active.revision === revision;
 	if (active.cacheReset) await active.cacheReset;
 	const cache = await openPilotScoreCache(active.cacheKey, titles);
@@ -150,7 +154,7 @@ async function scoreCachedPilotTitles(active: PilotScoreScope, revision: number,
 
 type WorkerResult = { rows: PilotRow[]; inputTokens?: number } | PilotCooldown | { error: "token" };
 
-async function requestPilotScores(titles: string[], token: string, metrics: PilotMetrics, isCurrent: () => boolean, hasConsent?: () => Promise<boolean>): Promise<WorkerResult | undefined> {
+async function requestPilotScores(titles: string[], token: string | undefined, metrics: PilotMetrics, isCurrent: () => boolean, hasConsent?: () => Promise<boolean>): Promise<WorkerResult | undefined> {
 	const cooldown = await currentPilotCooldown();
 	if (cooldown && cooldown.retryAt > Date.now()) {
 		metrics.cooldownSkips = 1;
@@ -178,11 +182,11 @@ async function requestPilotScores(titles: string[], token: string, metrics: Pilo
 	return result;
 }
 
-async function fetchPilotScores(items: { id: string; title: string }[], token: string): Promise<WorkerResult | undefined> {
+async function fetchPilotScores(items: { id: string; title: string }[], token: string | undefined): Promise<WorkerResult | undefined> {
 	try {
 		const response = await fetch(PILOT_SCORE_URL, {
 			method: "POST",
-			headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+			headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
 			body: JSON.stringify({ items }),
 			cache: "no-store",
 			credentials: "omit",

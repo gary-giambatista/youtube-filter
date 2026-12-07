@@ -36,7 +36,7 @@ function updateCache(scope: string, update: (entries: Cache["entries"]) => Cache
 	return pendingWrite;
 }
 
-export function pilotScoreCacheScope(scoreUrl: string, token: string) {
+export function pilotScoreCacheScope(scoreUrl: string, token?: string) {
 	return digest(JSON.stringify([scoreUrl, JEV_MODEL, JEV_CONTEXT_RUBRIC, token]));
 }
 

@@ -1467,6 +1467,22 @@ test("the hidden-card count tracks the current page and Show restores only remai
 	assert.equal(hidden().length, 0);
 });
 
+async function buildFixture(t, mode, env = {}) {
+	const temp = await mkdtemp(join(tmpdir(), "youfilter-build-test-"));
+	t.after(() => rm(temp, { recursive: true, force: true }));
+	await Promise.all([
+		...["src", "public", "manifest.json", "vite.config.js", "package.json"].map((path) =>
+			cp(new URL(path, root), join(temp, path), { recursive: true })),
+		symlink(fileURLToPath(new URL("node_modules", root)), join(temp, "node_modules"), "dir"),
+	]);
+	await promisify(execFile)(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--mode", mode], {
+		cwd: temp,
+		env: { ...process.env, ...env },
+		timeout: 30_000,
+	});
+	return readBuild(join(temp, `dist-${mode}`));
+}
+
 test("the hosted pilot build uses one validated HTTPS host and scores through that endpoint", async (t) => {
 	for (const origin of [undefined, "", "http://example.com", "https://*.example.com", "https://127.0.0.1",
 		"https://localhost", "https://a:b@example.com", "https://example.com:8443", "https://example.com/v1/score",
@@ -1474,19 +1490,7 @@ test("the hosted pilot build uses one validated HTTPS host and scores through th
 		assert.throws(() => hostedPilotOrigin(origin), /YOUFILTER_PILOT_ORIGIN/);
 	}
 	const origin = "https://youfilter-fixture.example.com";
-	const temp = await mkdtemp(join(tmpdir(), "youfilter-hosted-test-"));
-	t.after(() => rm(temp, { recursive: true, force: true }));
-	await Promise.all([
-		...["src", "public", "manifest.json", "vite.config.js", "package.json"].map((path) =>
-			cp(new URL(path, root), join(temp, path), { recursive: true })),
-		symlink(fileURLToPath(new URL("node_modules", root)), join(temp, "node_modules"), "dir"),
-	]);
-	await promisify(execFile)(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--mode", "pilot-hosted"], {
-		cwd: temp,
-		env: { ...process.env, YOUFILTER_PILOT_ORIGIN: origin + "/" },
-		timeout: 30_000,
-	});
-	const build = await readBuild(join(temp, "dist-pilot-hosted"));
+	const build = await buildFixture(t, "pilot-hosted", { YOUFILTER_PILOT_ORIGIN: origin + "/" });
 	assert.deepEqual(build.manifest.host_permissions, [origin + "/*"]);
 	assert.match(build.manifest.name, /hosted scoring pilot/);
 	assert.doesNotMatch(build.backgroundScript, /127\.0\.0\.1/);
@@ -1506,6 +1510,46 @@ test("the hosted pilot build uses one validated HTTPS host and scores through th
 	assert.equal(popup.querySelector("#pilot-destination").textContent, "youfilter-fixture.example.com");
 	assert.match(popup.querySelector("#pilot-auto-disclosure").textContent, /YouFilter scoring server on Cloudflare and TypeSafe/);
 	assert.equal(popup.querySelector("#pilot-status").textContent, "Scored 1 of 1 recommendations.");
+});
+
+test("the local release review enables automatic filtering without pilot tools or credentials", async (t) => {
+	const build = await buildFixture(t, "release-review", { YOUFILTER_PILOT_ORIGIN: "https://unused.example.com" });
+	assert.deepEqual(build.manifest.host_permissions, ["http://127.0.0.1/*"]);
+	assert.match(build.manifest.name, /local release review/);
+	assert.doesNotMatch(build.popupHtml, /id="pilot-(?:token|tools|simulate|metrics|review)"/);
+	assert.doesNotMatch(build.popupScript, /Simulated scores|pilot-score-submit/);
+	assert.doesNotMatch(build.contentScript, /youfilterPilotCollect|youfilterPilotPreviewCapture/);
+	assert.doesNotMatch(build.backgroundScript, /youfilterPilotScore|pilotReviewScored:|pilotMetricsV1/);
+	const requests = [];
+	const { page, popup, session, backgroundPort } = setup(t, async (url, { body, headers }) => {
+		assert.equal(url, PILOT_SCORE_URL);
+		assert.equal(headers.Authorization, undefined);
+		const { items } = JSON.parse(body);
+		requests.push(items.map(({ title }) => title));
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: [
+			{ id: items[0].id, status: "ok", negativeProbability: 0.92, contextProbability: 0.2 },
+		] });
+	}, 1, "/", build);
+	const card = page.document.querySelector("ytd-rich-item-renderer");
+	placeCard(page, card);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	assert.ok(popup.querySelector("#shorts-filter"));
+	assert.match(popup.querySelector("#pilot-auto-disclosure").textContent, /the local scoring fixture on this device/);
+	assert.equal(await backgroundPort.send({ type: PILOT_SCORE, titles: ["Never submitted"], token: "fixture-pilot-token" }, popupSender), undefined);
+	await delay(200);
+	assert.deepEqual(requests, []);
+	toggle.click();
+	const blurred = () => card.classList.contains("yt-pilot-preview-blur");
+	await waitFor(blurred);
+	const strength = popup.querySelector("#pilot-auto-strength");
+	strength.value = "weak";
+	strength.dispatchEvent(new popup.defaultView.Event("change"));
+	await waitFor(() => !blurred());
+	toggle.click();
+	await waitFor(() => toggle.textContent === "Allow title sharing and enable");
+	assert.deepEqual(requests, [["Pilot title 0"]]);
+	assert.equal((await session.get())[PILOT_TOKEN_KEY], undefined);
 });
 
 test("pilot cache survives a worker restart, fetches only missing scores, and expires", async (t) => {

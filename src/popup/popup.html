@@ -90,13 +90,14 @@
     </section>
     <!-- mock:end -->
 
-    <!-- pilot:start -->
+    <!-- automatic:start -->
     <section id="pilot" class="pilot-panel" aria-labelledby="pilot-title" hidden>
       <details id="pilot-auto" class="panel pilot-card" open>
         <summary id="pilot-title">Negativity filtering</summary>
         <div class="pilot-card-body">
-          <p id="pilot-auto-disclosure">Up to 64 recommendation titles per YouTube Home or watch page go to <span id="pilot-auto-destination"></span> and TypeSafe to decide which cards to blur or hide.</p>
+          <p id="pilot-auto-disclosure">Up to 64 recommendation titles per YouTube Home or watch page go to <span id="pilot-auto-destination"></span> to decide which cards to blur or hide.</p>
           <p id="pilot-auto-scope">Sharing stops when you turn filtering off or close this tab.</p>
+          <!-- pilot:start -->
           <details id="pilot-access">
             <summary>Pilot access</summary>
             <div>
@@ -104,6 +105,7 @@
               <input type="password" id="pilot-token" autocomplete="off" maxlength="256">
             </div>
           </details>
+          <!-- pilot:end -->
           <button class="primary" id="pilot-auto-toggle" type="button" aria-describedby="pilot-auto-disclosure pilot-auto-scope" disabled>Allow title sharing and enable</button>
           <p id="pilot-auto-status" role="status"></p>
           <button id="pilot-auto-retry" type="button" aria-describedby="pilot-auto-status" hidden>Retry automatic scoring</button>
@@ -137,6 +139,7 @@
           </details>
         </div>
       </details>
+      <!-- pilot:start -->
       <details id="pilot-tools" class="panel pilot-card">
         <summary>Developer tools</summary>
         <div class="pilot-card-body">
@@ -194,9 +197,10 @@
           </details>
         </div>
       </details>
+      <!-- pilot:end -->
     </section>
 
-    <!-- pilot:end -->
+    <!-- automatic:end -->
   </main>
 </body>
 </html>

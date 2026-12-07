@@ -9,6 +9,8 @@ import { initializePilotThumbnailBlur } from "./pilotThumbnailBlur";
 import { extractVideo, feedCards, findFeed, findShorts, isRecommendationRoute,
 	recommendationRouteKey, WATCH_LINKS, type Video } from "./youtube";
 
+declare const __YOUFILTER_PILOT__: boolean;
+
 type Snapshot = { id: string; cards: { element: Element; video: Video }[] };
 type PreviewCard = { video: Video; effect: PilotPreviewEffect; button?: HTMLButtonElement };
 type ActivePreview = Omit<PilotPreviewState, "id" | "count"> & { snapshot: Snapshot };
@@ -421,13 +423,16 @@ export function initializePilotPagePreview() {
 			return;
 		}
 		if (sender.url !== chrome.runtime.getURL("src/popup/popup.html")) return;
-		if (type !== PILOT_AUTO_FAILURE && type !== PILOT_COLLECT && type !== PILOT_PREVIEW_CAPTURE && type !== PILOT_PREVIEW_STATE
+		if (type === PILOT_AUTO_FAILURE) {
+			synchronize(findFeed(location.pathname), recommendationRouteKey(location));
+			sendResponse(automaticFailure());
+			return;
+		}
+		if (!__YOUFILTER_PILOT__) return;
+		if (type !== PILOT_COLLECT && type !== PILOT_PREVIEW_CAPTURE && type !== PILOT_PREVIEW_STATE
 			&& type !== PILOT_PREVIEW_CLEAR && type !== PILOT_PREVIEW_APPLY && type !== PILOT_PREVIEW_UPDATE) return;
 		synchronize(findFeed(location.pathname), recommendationRouteKey(location));
 		switch (type) {
-			case PILOT_AUTO_FAILURE:
-				sendResponse(automaticFailure());
-				return;
 			case PILOT_COLLECT:
 				sendResponse(collectCards(activeFeed).map(({ video }) => video.title));
 				return;

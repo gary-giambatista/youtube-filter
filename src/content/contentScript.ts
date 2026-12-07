@@ -5,12 +5,12 @@ import { extractVideo, feedVideos, FEED_ELEMENTS, findFeed, findShorts, isRecomm
 	recommendationRouteKey, SURFACES, VIDEO_TITLES, type Video } from "./youtube";
 
 declare const __YOUFILTER_MOCK__: boolean;
-declare const __YOUFILTER_PILOT__: boolean;
+declare const __YOUFILTER_AUTOMATIC__: boolean;
 
 const filterClasses = [...BLUR_LEVELS.map((level) => `yt-neg-filter-on-${level}`),
 	"yt-neg-filter-mouseover-show", "yt-neg-filter-mouseover-hide"];
 const shortsClass = "yt-short-filter-on";
-const readsVideoTitles = __YOUFILTER_MOCK__ || __YOUFILTER_PILOT__;
+const readsVideoTitles = __YOUFILTER_MOCK__ || __YOUFILTER_AUTOMATIC__;
 
 type Card = Video & { attempted: boolean; negative?: boolean };
 
@@ -21,7 +21,7 @@ let feed: Element | undefined;
 let route = "";
 let frame: number | undefined;
 let inFlight = false;
-const pilotPreview = __YOUFILTER_PILOT__ ? initializePilotPagePreview() : undefined;
+const pilotPreview = __YOUFILTER_AUTOMATIC__ ? initializePilotPagePreview() : undefined;
 
 function scheduleScan() {
 	frame ??= requestAnimationFrame(scan);
