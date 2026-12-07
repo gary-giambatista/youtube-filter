@@ -27,6 +27,29 @@
           "simple": { "limit": 12, "period": 60 }
         }
       ]
+    },
+    "public": {
+      "name": "youfilter-scoring-public",
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": {
+        "enabled": true,
+        "logs": { "enabled": true, "invocation_logs": false },
+        "traces": { "enabled": false }
+      },
+      "vars": { "SCORING_MODE": "public", "PUBLIC_SCORING_ENABLED": "0" },
+      "secrets": { "required": ["TYPESAFE_API_KEY"] },
+      "durable_objects": {
+        "bindings": [{ "name": "PUBLIC_TITLE_BUDGET", "class_name": "PilotTitleBudget" }]
+      },
+      "exports": { "PilotTitleBudget": { "type": "durable-object", "storage": "sqlite" } },
+      "ratelimits": [
+        {
+          "name": "PUBLIC_RATE_LIMITER",
+          "namespace_id": "874627343",
+          "simple": { "limit": 12, "period": 60 }
+        }
+      ]
     }
   }
 }

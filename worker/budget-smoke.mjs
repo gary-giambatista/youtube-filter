@@ -7,16 +7,26 @@ import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unstable_readConfig } from "wrangler";
 import { JEV_MODEL } from "../src/shared/jev.ts";
-import { PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH, readPilotRows } from "../src/shared/pilot.ts";
+import { PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH, readPilotRows } from "../src/shared/pilot.ts";
 
 const { convertV4MiniflareOptions, Miniflare, Response } = createRequire(import.meta.resolve("wrangler"))("miniflare");
 const configPath = fileURLToPath(new URL("./wrangler.jsonc", import.meta.url));
-const config = unstable_readConfig({ config: configPath, env: "pilot" });
-const budget = config.durable_objects.bindings.find(({ name }) => name === "PILOT_TITLE_BUDGET");
-const rateLimit = config.ratelimits.find(({ name }) => name === "PILOT_RATE_LIMITER");
+const publicScoring = process.argv.includes("--public");
+const environment = publicScoring ? "public" : "pilot";
+const prefix = publicScoring ? "PUBLIC" : "PILOT";
+const config = unstable_readConfig({ config: configPath, env: environment });
+const budget = config.durable_objects.bindings.find(({ name }) => name === `${prefix}_TITLE_BUDGET`);
+const rateLimit = config.ratelimits.find(({ name }) => name === `${prefix}_RATE_LIMITER`);
 assert.ok(budget && rateLimit, "The hosted profile needs both budget and rate-limit bindings.");
 assert.equal(config.exports[budget.class_name]?.storage, "sqlite", "The title counter should use SQLite.");
-assert.equal(config.vars.HOSTED_PILOT, "1");
+if (publicScoring) {
+	assert.equal(config.vars.SCORING_MODE, "public");
+	assert.equal(config.vars.PUBLIC_SCORING_ENABLED, "0");
+	assert.equal(config.workers_dev, false);
+	assert.equal(config.routes?.length ?? 0, 0);
+} else {
+	assert.equal(config.vars.HOSTED_PILOT, "1");
+}
 assert.equal(config.preview_urls, false);
 assert.equal(config.observability?.logs?.invocation_logs, false);
 assert.equal(config.observability?.traces?.enabled, false);
@@ -38,16 +48,16 @@ async function startRuntime(paused) {
 		workers: [{
 			name: config.name,
 			modules: true,
-			scriptPath: fileURLToPath(new URL(`../output/worker-pilot/${scriptName}`, import.meta.url)),
+			scriptPath: fileURLToPath(new URL(`../output/worker-${environment}/${scriptName}`, import.meta.url)),
 			compatibilityDate: config.compatibility_date,
 			compatibilityFlags: config.compatibility_flags,
 			durableObjects: { [budget.name]: { className: budget.class_name, useSQLite: true } },
 			ratelimits: { [rateLimit.name]: { namespace_id: rateLimit.namespace_id, simple: rateLimit.simple } },
 			bindings: {
 				...config.vars,
-				PILOT_DAILY_TITLE_LIMIT: String(PILOT_BATCH_SIZE),
-				PILOT_SCORING_PAUSED: paused ? "1" : "0",
-				YOUFILTER_PILOT_TOKEN: token,
+				[`${prefix}_DAILY_TITLE_LIMIT`]: String(PILOT_BATCH_SIZE),
+				...(publicScoring ? { PUBLIC_SCORING_ENABLED: paused ? "0" : "1" }
+					: { PILOT_SCORING_PAUSED: paused ? "1" : "0", YOUFILTER_PILOT_TOKEN: token }),
 				TYPESAFE_API_KEY: providerKey,
 			},
 			async outboundService(request) {
@@ -66,9 +76,10 @@ async function startRuntime(paused) {
 }
 
 function score(credential = token) {
-	return runtime.dispatchFetch("https://pilot-local.example" + PILOT_SCORE_PATH, {
+	return runtime.dispatchFetch("https://worker-local.example" + (publicScoring ? PUBLIC_SCORE_PATH : PILOT_SCORE_PATH), {
 		method: "POST",
-		headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" },
+		headers: { "Content-Type": "application/json",
+			...(publicScoring ? { "CF-Connecting-IP": "192.0.2.10" } : { Authorization: `Bearer ${credential}` }) },
 		body: JSON.stringify({ items }),
 	});
 }
@@ -82,9 +93,11 @@ async function assertDailyLimit(response) {
 
 try {
 	await startRuntime(true);
-	const unauthorized = await score("invalid");
-	assert.equal(unauthorized.status, 401);
-	assert.deepEqual(await unauthorized.json(), { error: "unauthorized" });
+	if (!publicScoring) {
+		const unauthorized = await score("invalid");
+		assert.equal(unauthorized.status, 401);
+		assert.deepEqual(await unauthorized.json(), { error: "unauthorized" });
+	}
 	const paused = await score();
 	assert.equal(paused.status, 503);
 	assert.equal(paused.headers.get("retry-after"), "60");
@@ -106,7 +119,7 @@ try {
 	await startRuntime(false);
 	await assertDailyLimit(await score());
 	assert.equal(providerCalls, 4);
-	console.log(`Hosted budget smoke passed with mock Jev. ${concurrentBatches} concurrent batches used ${titleEvaluations} title evaluations across ${providerCalls} provider attempts. The paused and exhausted Worker sent no provider requests.`);
+	console.log(`${environment} budget smoke passed with mock Jev. ${concurrentBatches} concurrent batches used ${titleEvaluations} title evaluations across ${providerCalls} provider attempts. The paused and exhausted Worker sent no provider requests.`);
 } finally {
 	try {
 		await runtime?.dispose();

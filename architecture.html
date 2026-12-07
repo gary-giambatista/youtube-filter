@@ -146,16 +146,17 @@
         <div><dt><code>dist-mock/</code></dt><dd>The keyword-based fixture build tests automatic filtering on controlled DOM examples.</dd></div>
         <div><dt><code>dist-pilot/</code> and <code>dist-pilot-hosted/</code></dt><dd>The private builds use a loopback or hosted Worker, with token access and Developer tools for live page counts, manual scoring, simulation, and Blind review.</dd></div>
         <div><dt><code>dist-release-review/</code></dt><dd>The unpacked release review build uses a synthetic loopback service to exercise the token-free popup and automatic filtering.</dd></div>
+        <div><dt>Public negativity ZIP</dt><dd>The packaging command takes the public scoring origin explicitly. The ZIP enables tab opt-in and Hide Shorts, uses a single HTTPS scoring host, and calls <code>/v1/public-score</code>.</dd></div>
       </dl>
       <p class="refs"><a href="vite.config.js">Build wiring</a> <a href="README.md#local-revival-build">Build commands</a></p>
     </section>
 
     <section id="public-scoring" aria-labelledby="public-scoring-title">
       <h2 id="public-scoring-title">Public scoring design</h2>
-      <p class="callout">The public Worker and the Store ZIP with negativity filtering are release work. The local review build verifies the extension’s token-free interaction using a fixture.</p>
+      <p class="callout">The public Worker profile and ZIP packaging are implemented and tested locally. The checked-in profile has scoring paused and no public route. The launch still depends on scorer validation, TypeSafe retention confirmation, and the production host.</p>
       <ol class="steps">
         <li>Choose the Jev rubric and batching approach using a fresh blind review and measured cost. Use the same scoring contract in the production Worker and the packaged extension.</li>
-        <li>Run a separate public endpoint for the free filter. Let the user opt in per tab and reserve capacity before every provider call, including any follow-ups. Apply burst limiting and a daily allowance. Keep credentials and the pause switch on the server.</li>
+        <li>Use the separate public profile for free filtering. It rate-limits requests using Cloudflare’s client IP header and reserves each deduplicated title against its own daily allowance. Keep credentials and the pause switch on the server. Reserve capacity for any follow-up provider calls when the validated scorer is integrated.</li>
         <li>Keep cached results usable and leave fresh titles visible when scoring is paused, unavailable, or out of capacity. Verify these paths on the exact release ZIP.</li>
       </ol>
       <p class="refs"><a href="project-plan.html#base-release-checklist">Base release checklist</a> <a href="project-plan.html#marketing-release">Website release handoff</a></p>

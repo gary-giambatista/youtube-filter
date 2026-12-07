@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { hostedPilotOrigin, isPilotToken, PILOT_SCORE_PATH, readPilotRows } from "../src/shared/pilot.ts";
+import { hostedScoringOrigin, isPilotToken, PILOT_SCORE_PATH, readPilotRows } from "../src/shared/pilot.ts";
 
 const expectPaused = process.argv.includes("--expect-paused");
 
@@ -37,7 +37,7 @@ async function smoke(fetchWorker, origin, token) {
 }
 
 if (process.argv.includes("--hosted")) {
-	const origin = hostedPilotOrigin(process.env.YOUFILTER_PILOT_ORIGIN);
+	const origin = hostedScoringOrigin(process.env.YOUFILTER_PILOT_ORIGIN, "YOUFILTER_PILOT_ORIGIN");
 	const token = process.env.YOUFILTER_PILOT_TOKEN;
 	if (!isPilotToken(token) || token.length < 32) throw new Error("Set the hosted YOUFILTER_PILOT_TOKEN in .env.pilot.local.");
 	await smoke(fetch, origin, token);

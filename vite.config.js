@@ -1,23 +1,29 @@
 import { defineConfig } from "vite";
 import webExtension from "vite-plugin-web-extension";
-import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN } from "./src/shared/pilot.ts";
+import { hostedScoringOrigin, LOCAL_PILOT_ORIGIN } from "./src/shared/pilot.ts";
 
 export default defineConfig(({ mode }) => {
 	const mock = mode === "mock";
 	const hosted = mode === "pilot-hosted";
 	const pilot = mode === "pilot" || hosted;
 	const releaseReview = mode === "release-review";
-	const automatic = pilot || releaseReview;
-	const origin = hosted ? hostedPilotOrigin(process.env.YOUFILTER_PILOT_ORIGIN) : LOCAL_PILOT_ORIGIN;
+	const release = mode === "release";
+	const automatic = pilot || releaseReview || release;
+	const origin = release ? hostedScoringOrigin(process.env.YOUFILTER_PUBLIC_ORIGIN, "YOUFILTER_PUBLIC_ORIGIN")
+		: hosted ? hostedScoringOrigin(process.env.YOUFILTER_PILOT_ORIGIN, "YOUFILTER_PILOT_ORIGIN")
+		: LOCAL_PILOT_ORIGIN;
 	const { protocol, hostname } = new URL(origin);
 	const define = {
 		__YOUFILTER_MOCK__: mock,
 		__YOUFILTER_PILOT__: pilot,
 		__YOUFILTER_AUTOMATIC__: automatic,
-		__YOUFILTER_PILOT_ORIGIN__: JSON.stringify(origin),
+		__YOUFILTER_SCORING_ORIGIN__: JSON.stringify(origin),
+		__YOUFILTER_PUBLIC_SCORING__: release,
 	};
+	const defaultBuildDir = mock || automatic ? `dist-${mode}` : "dist";
+	const outDir = release || (!mock && !automatic) ? (process.env.YOUFILTER_BUILD_DIR ?? defaultBuildDir) : defaultBuildDir;
 	return {
-		build: { outDir: mock || automatic ? `dist-${mode}` : (process.env.YOUFILTER_BUILD_DIR ?? "dist") },
+		build: { outDir },
 		plugins: [webExtension({
 			scriptViteConfig: { define },
 			htmlViteConfig: {
@@ -38,6 +44,13 @@ export default defineConfig(({ mode }) => {
 			},
 			transformManifest: (manifest) => {
 				if (mock) return { ...manifest, name: "YouFilter.ai (local mock)" };
+				if (release) {
+					return {
+						...manifest,
+						description: "Blur or hide negative recommendations and hide Shorts on YouTube Home and watch pages.",
+						host_permissions: [`${origin}/*`],
+					};
+				}
 				if (automatic) {
 					return {
 						...manifest,

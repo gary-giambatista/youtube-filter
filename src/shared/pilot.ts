@@ -3,6 +3,7 @@ import { readNegativityStrength, type NegativityStrength } from "./negativity.ts
 
 export const LOCAL_PILOT_ORIGIN = "http://127.0.0.1:8787";
 export const PILOT_SCORE_PATH = "/v1/score";
+export const PUBLIC_SCORE_PATH = "/v1/public-score";
 export const PILOT_BATCH_SIZE = 16;
 export const PILOT_AUTOMATIC_BATCH_LIMIT = 4;
 export const PILOT_AUTOMATIC_TITLE_LIMIT = PILOT_BATCH_SIZE * PILOT_AUTOMATIC_BATCH_LIMIT;
@@ -93,9 +94,9 @@ export function readPilotAutomaticFailure(value: unknown): PilotAutomaticFailure
 		&& "canRetry" in value && typeof value.canRetry === "boolean") return { reason: value.reason, canRetry: value.canRetry };
 }
 
-export function hostedPilotOrigin(value: string | undefined) {
+export function hostedScoringOrigin(value: string | undefined, setting: "YOUFILTER_PILOT_ORIGIN" | "YOUFILTER_PUBLIC_ORIGIN") {
 	if (!value || !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/?$/i.test(value)) {
-		throw new Error("Set YOUFILTER_PILOT_ORIGIN to the HTTPS origin of the pilot Worker, without a path or port.");
+		throw new Error(`Set ${setting} to the HTTPS origin of the scoring Worker, without a path or port.`);
 	}
 	return new URL(value).origin;
 }

@@ -38,6 +38,14 @@ Run `npm run build:release:review` to preview the negativity release controls in
 
 For local release review, run `npm run package:extension -- --version 0.3.1` with the `zip` command available. It builds the regular-user extension in a temporary directory and writes `output/youfilter-0.3.1.zip`. The version applies to the archive, and the command preserves any existing ZIP with that version. Extract the ZIP and load the folder containing `manifest.json` for the same smoke test. Before submitting an update, verify that the archive's version is higher than the version on the Chrome Web Store dashboard. [Chrome Web Store packaging guide](https://developer.chrome.com/docs/webstore/prepare)
 
+### Prepare the token-free negativity release
+
+`npm run worker:smoke:public` dry-builds the public Worker profile and verifies token-free scoring, the pause switch, and the shared daily cap in the local Cloudflare runtime with synthetic responses. The checked-in profile has scoring paused and has no attached public route or title allowance. It uses separate limiter and budget bindings from the private pilot.
+
+To package negativity filtering, run `npm run package:extension -- --version <next-version> --public-scoring-origin <https-origin>`. Pass the verified HTTPS origin of the public Worker, without a path. The packager includes automatic opt-in and Hide Shorts, grants access to that single scoring host, and excludes the pilot token and Developer tools. The extension posts to `/v1/public-score` after tab opt-in. The packaging test installs the exact ZIP in the fixture harness with a synthetic HTTPS host.
+
+Before activation, qualify the scorer on Normal holdout labels, confirm TypeSafe’s retention settings, and configure the public hostname and daily allowance. Test the production Worker and the final Chrome ZIP together. [Base release checklist](project-plan.html#base-release-checklist)
+
 The [revival plan](project-plan.html) tracks the remaining work. The [architecture](architecture.html) describes the builds, the scoring flow, and where data is stored.
 
 To run the live Jev benchmark, set `TYPESAFE_API_KEY` in your local environment or the git-ignored `.env.local` file and run `npm run eval:jev -- calibration 0.8`. The command sends only the synthetic calibration titles to TypeSafe and reports accuracy, incomplete answers, latency, rate-limit responses, and token usage by batch size. Review the labels and choose the threshold on calibration results before running `npm run eval:jev -- holdout <threshold>`. Reported IDs correspond to the one-based lines in `eval/titles.tsv`.

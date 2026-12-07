@@ -147,7 +147,7 @@
           <p><strong>Fix discovery and failure handling first.</strong> Use a mock classifier to recover the existing Chrome extension flow. Add plain TypeScript as you touch settings, messages, and the new API. Revisit Effect if coordinating provider calls, retries, and cancellation becomes hard to maintain. <a href="https://effect.website/docs/v4/getting-started/why-effect">Effect documentation</a></p>
           <p><strong>Try Jev in a small TypeScript Cloudflare Worker.</strong> Use the official SDK for a local experiment and the documented HTTP endpoint from the Worker. Start with the browser cache. Keep Jake’s Rust backend in Git as a reference and as a route back to a container deployment if needed.</p>
         </div>
-        <p class="notice">Automatic negativity filtering is the first public release target. Use the Shorts-only package as a local test build while qualifying the core filter. Custom semantic tags, accounts, and billing follow the baseline. See <a href="README.md">README</a> and <a href="plans.md">earlier project notes</a>.</p>
+        <p class="notice">Hold the Chrome Web Store update until free negativity filtering is ready. The <a href="#shorts-store-reference">local-only Shorts package</a> is available for testing. Custom semantic tags, accounts, and billing have their own <a href="#premium">delivery plan</a>.</p>
       </section>
 
       <section id="user-guide" aria-labelledby="user-guide-title">
@@ -544,6 +544,7 @@
       <section id="base-release-checklist" aria-labelledby="base-release-title">
         <h2 id="base-release-title">Base release checklist</h2>
         <p>The free release uses negativity as its sole title-based filter. Existing Hide Shorts stays available as a local switch. Users enable negativity filtering with per-tab consent. Relax, custom tags, accounts, and payments are later work.</p>
+        <p class="decision" id="release-preparation-status">The public Worker, token-free Chrome ZIP, and website draft are prepared locally. Chrome verified opt-in, an HTTPS scoring request, and blur and reveal using the exact fixture ZIP. The Worker budget checks exercised both profiles against mock Jev. Finish the Normal blind benchmark and confirm TypeSafe retention before activating the production path. The personal Relax export is available for later preference testing. <a href="README.md#prepare-the-token-free-negativity-release">Build and smoke test commands</a></p>
         <ol class="steps">
           <li><h3>Qualify the scorer</h3><p>Get an independent pass using the Normal rubric, then run the pinned benchmark on the fresh packet. Require at least 90% precision in both 16-title batch orders and complete answers with the expected IDs. Allow up to a two-percentage-point increase in false-positive rate and a two-point drop in recall from the single-title baseline. Compare requests and input tokens per 1,000 uncached titles for the passing approaches. <a href="README.md#prepare-a-fresh-blind-review">Holdout instructions</a></p></li>
           <li><h3>Verify the public scoring service</h3><p>Deploy the passing approach behind the production endpoint with token-free opt-in, rate limiting, and a shared daily scoring cap. Reserve capacity before each Jev call, including follow-ups. Verify deduplication, missing answers, cooldowns, the pause switch, and rollback. Keep credentials server-side. <a href="architecture.html#public-scoring">Public scoring design</a></p></li>
@@ -586,8 +587,9 @@
             <p class="refs"><a href="https://developer.chrome.com/docs/webstore/cws-dashboard-privacy">Privacy dashboard guidance</a> <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Disclosure and data handling guidance</a></p>
           </div>
         </div>
-        <h3 id="shorts-store-reference">Shorts-only test package reference</h3>
-        <p class="notice">These assets document the local 0.3.1 review build. Use the negativity release draft for the first public update.</p>
+        <h3 id="shorts-store-reference">Local-only update option</h3>
+        <p class="notice">The compact popup and local Hide Shorts can ship while TypeSafe confirms Jev retention. Chrome verified the provisional <code>0.3.2</code> ZIP on Home and Watch fixtures, including toggling Shorts and preserving v0.2 settings. The package uses Chrome storage and has an empty list of scoring host permissions. Confirm the existing Store item and version before choosing the upload version.</p>
+        <p>For this update, publish the versioned Shorts privacy policy before submitting, since <code>/privacy-policy/shorts</code> currently returns 404 on the public site. Match the listing, screenshots, and reviewer instructions to the local-only build. Update the marketing homepage once the Store version is live. Keep the <a href="#base-release-checklist">negativity release checklist</a> for qualifying the hosted feature.</p>
         <div class="stack">
           <div>
             <h4>Listing and reviewer copy</h4>
@@ -596,7 +598,7 @@
           </div>
           <div>
             <h4>Listing screenshots</h4>
-            <p>Chrome loaded the 0.3.1 review ZIP in a signed-out profile and verified that the Shorts shelf disappeared and returned immediately when the toggle changed. The 1280 × 800 PNGs pair the before and after watch-page captures with matching states from the redesigned popup. Use the enabled state first to show the result. <a href="https://www.youtube.com/watch?v=aqz-KE-bpKQ">Public watch page used for capture</a></p>
+            <p>The 1280 × 800 reference images use the earlier 0.3.1 review ZIP. Capture the enabled and disabled states again from the exact release ZIP before submitting. Use the enabled state first to show the result. <a href="https://www.youtube.com/watch?v=aqz-KE-bpKQ">Public watch page used for capture</a></p>
             <p class="refs"><a href="release-assets/shorts-hidden.png">Hide Shorts enabled</a> <a href="release-assets/shorts-visible.png">Hide Shorts disabled</a> <a href="https://developer.chrome.com/docs/webstore/images#screenshots">Chrome Web Store screenshot requirements</a></p>
           </div>
           <div>
@@ -625,6 +627,7 @@
         <h2 id="marketing-release-title">Website release handoff</h2>
         <p class="callout notice">The December 7 audit found that production still serves <code>main</code> at <code>ea108a0</code>. The public homepage uses the older copy, and its March 2025 privacy policy describes a one-year response cache. The <code>/privacy-policy/shorts</code> route currently returns 404. <a href="https://youfilter.vercel.app/">Live homepage</a> <a href="https://youfilter.vercel.app/privacy-policy">Live policy</a> <a href="https://github.com/gary-giambatista/youfilter/commit/ea108a0035e0b66713fbebddd7599830c828b2bf">Production source</a></p>
         <p>The separate <code>gary-giambatista/youfilter</code> repository has a ready Vercel preview for <code>revival/shorts-first-site</code> at <code>7266fae</code>. That branch is three commits ahead of <code>main</code> and was prepared for the local Shorts build. Use it as the starting point for the negativity launch page. <a href="https://github.com/gary-giambatista/youfilter/compare/main...revival/shorts-first-site">Marketing branch changes</a></p>
+        <p>The local <code>revival/negativity-release-site</code> branch includes the negativity homepage, a Chrome popup capture from the fixture ZIP, and the draft policy at <code>/privacy-policy/negativity</code>. The install button uses the existing Store item URL once configured. Add the verified retention terms and effective date before publishing the policy.</p>
         <ol class="steps">
           <li><h3>Prepare the launch preview</h3><p>Show free negativity filtering, tab opt-in, and the blur and reveal controls from the exact Store build. Include Hide Shorts as a secondary local control, the correct Store install link, and the release policy. Test the homepage and privacy links signed out on desktop and mobile. Confirm the production build can be triggered by a GitHub identity with access to the Vercel project. <a href="https://vercel.com/docs/deployments/troubleshoot-project-collaboration">Vercel deployment author troubleshooting</a></p></li>
           <li><h3>Publish the versioned privacy policy before review</h3><p>Give the new ZIP a policy URL that describes its verified data flow, recipients, retention, and controls. Keep the policy that covers the previous release available while users upgrade. Use the new policy URL in the Store dashboard and verify it in a signed-out browser.</p></li>

@@ -1,5 +1,5 @@
 import { isClassificationRequest, type Classification, type ClassificationResponse } from "../shared/classification";
-import { isPilotToken, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE, PILOT_SCORE_PATH,
+import { isPilotToken, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH,
 	readPilotCooldown, readPilotRows, readPilotTitles, type PilotCooldown, type PilotResponse, type PilotRow } from "../shared/pilot";
 import { EMPTY_PILOT_METRICS, PILOT_METRIC_KEYS, PILOT_METRICS_KEY, readCount, readPilotMetrics, type PilotMetrics } from "../shared/pilotMetrics";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../shared/retryAfter";
@@ -9,9 +9,10 @@ import { openPilotScoreCache, pilotScoreCacheScope } from "./pilotScoreCache";
 declare const __YOUFILTER_MOCK__: boolean;
 declare const __YOUFILTER_PILOT__: boolean;
 declare const __YOUFILTER_AUTOMATIC__: boolean;
-declare const __YOUFILTER_PILOT_ORIGIN__: string;
+declare const __YOUFILTER_SCORING_ORIGIN__: string;
+declare const __YOUFILTER_PUBLIC_SCORING__: boolean;
 
-const PILOT_SCORE_URL = __YOUFILTER_PILOT_ORIGIN__ + PILOT_SCORE_PATH;
+const SCORE_URL = __YOUFILTER_SCORING_ORIGIN__ + (__YOUFILTER_PUBLIC_SCORING__ ? PUBLIC_SCORE_PATH : PILOT_SCORE_PATH);
 let pilotCooldown: Promise<PilotCooldown | undefined> | undefined;
 let pilotMetricsWrite = Promise.resolve();
 type PilotScoreScope = {
@@ -86,7 +87,7 @@ async function scoreAndRecordPilotTitles(titles: string[], token: string | undef
 }
 
 async function scorePilotTitles(titles: string[], token: string | undefined, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
-	const scope = await pilotScoreCacheScope(PILOT_SCORE_URL, token);
+	const scope = await pilotScoreCacheScope(SCORE_URL, token);
 	const active = activePilotScores.get(scope) ?? { cacheKey: scope, pending: new Map(), callers: 0, revision: 0 };
 	activePilotScores.set(scope, active);
 	active.callers++;
@@ -184,7 +185,7 @@ async function requestPilotScores(titles: string[], token: string | undefined, m
 
 async function fetchPilotScores(items: { id: string; title: string }[], token: string | undefined): Promise<WorkerResult | undefined> {
 	try {
-		const response = await fetch(PILOT_SCORE_URL, {
+		const response = await fetch(SCORE_URL, {
 			method: "POST",
 			headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
 			body: JSON.stringify({ items }),

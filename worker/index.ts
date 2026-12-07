@@ -1,5 +1,5 @@
 import { buildJevRequest, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
-import { isPilotToken, PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH } from "../src/shared/pilot.ts";
+import { isPilotToken, PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH } from "../src/shared/pilot.ts";
 import { readCount } from "../src/shared/pilotMetrics.ts";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
@@ -7,18 +7,24 @@ export { PilotTitleBudget } from "./pilotTitleBudget.ts";
 
 const MAX_BODY_BYTES = 16_384;
 const PROVIDER_URL = "https://api.typesafe.ai/v1/systemone";
-const PILOT_LIMIT_SECONDS = "60";
-const PILOT_PAUSE_SECONDS = "60";
+const LIMIT_SECONDS = "60";
+const PAUSE_SECONDS = "60";
 const jsonHeaders = { "Cache-Control": "no-store" };
 
 type Item = { id: string; title: string };
+type RateLimiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
+type TitleBudget = { getByName(name: string): { fetch(request: Request): Promise<Response> } };
 type Env = {
 	TYPESAFE_API_KEY?: string;
 	YOUFILTER_PILOT_TOKEN?: string;
 	HOSTED_PILOT?: string;
 	PILOT_SCORING_PAUSED?: string;
-	PILOT_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
-	PILOT_TITLE_BUDGET?: { getByName(name: string): { fetch(request: Request): Promise<Response> } };
+	PILOT_RATE_LIMITER?: RateLimiter;
+	PILOT_TITLE_BUDGET?: TitleBudget;
+	SCORING_MODE?: string;
+	PUBLIC_SCORING_ENABLED?: string;
+	PUBLIC_RATE_LIMITER?: RateLimiter;
+	PUBLIC_TITLE_BUDGET?: TitleBudget;
 };
 
 function respond(data: object, status = 200, extraHeaders?: Record<string, string>) {
@@ -87,17 +93,22 @@ function readProviderResult(value: unknown) {
 export function createWorker(providerFetch: typeof fetch = (input, init) => fetch(input, init)) {
 	return {
 		async fetch(request: Request, env: Env) {
+			const publicScoring = env.SCORING_MODE === "public";
 			const { pathname } = new URL(request.url);
-			if (pathname !== PILOT_SCORE_PATH) return respond({ error: "not_found" }, 404);
+			if (pathname !== (publicScoring ? PUBLIC_SCORE_PATH : PILOT_SCORE_PATH)) return respond({ error: "not_found" }, 404);
 			if (request.method !== "POST") return respond({ error: "method_not_allowed" }, 405, { Allow: "POST" });
-			const token = env.YOUFILTER_PILOT_TOKEN;
-			if (!isPilotToken(token)) return respond({ error: "unavailable" }, 503);
-			if (env.HOSTED_PILOT === "1" && (!env.PILOT_RATE_LIMITER || !env.PILOT_TITLE_BUDGET || token.length < 32)) {
-				return respond({ error: "unavailable" }, 503);
-			}
-			if (!await authorized(request.headers.get("authorization"), token)) return respond({ error: "unauthorized" }, 401);
-			if (env.PILOT_SCORING_PAUSED === "1") {
-				return respond({ error: "scoring_paused" }, 503, { "Retry-After": PILOT_PAUSE_SECONDS });
+			const limiter = publicScoring ? env.PUBLIC_RATE_LIMITER : env.PILOT_RATE_LIMITER;
+			const budget = publicScoring ? env.PUBLIC_TITLE_BUDGET : env.PILOT_TITLE_BUDGET;
+			const limitKey = publicScoring ? request.headers.get("cf-connecting-ip") : "youfilter-scoring-pilot";
+			if (publicScoring) {
+				if (env.PUBLIC_SCORING_ENABLED !== "1") return respond({ error: "scoring_paused" }, 503, { "Retry-After": PAUSE_SECONDS });
+				if (!limiter || !budget || !limitKey) return respond({ error: "unavailable" }, 503);
+			} else {
+				const token = env.YOUFILTER_PILOT_TOKEN;
+				if (!isPilotToken(token)) return respond({ error: "unavailable" }, 503);
+				if (env.HOSTED_PILOT === "1" && (!limiter || !budget || token.length < 32)) return respond({ error: "unavailable" }, 503);
+				if (!await authorized(request.headers.get("authorization"), token)) return respond({ error: "unauthorized" }, 401);
+				if (env.PILOT_SCORING_PAUSED === "1") return respond({ error: "scoring_paused" }, 503, { "Retry-After": PAUSE_SECONDS });
 			}
 			if (!env.TYPESAFE_API_KEY) return respond({ error: "unavailable" }, 503);
 			if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {
@@ -114,10 +125,10 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 			}
 			if (!items) return respond({ error: "invalid_request" }, 400);
 
-			if (env.PILOT_RATE_LIMITER) {
+			if (limiter && limitKey) {
 				try {
-					const { success } = await env.PILOT_RATE_LIMITER.limit({ key: "youfilter-scoring-pilot" });
-					if (!success) return respond({ error: "rate_limited" }, 429, { "Retry-After": PILOT_LIMIT_SECONDS });
+					const { success } = await limiter.limit({ key: limitKey });
+					if (!success) return respond({ error: "rate_limited" }, 429, { "Retry-After": LIMIT_SECONDS });
 				} catch {
 					return respond({ error: "unavailable" }, 503);
 				}
@@ -127,10 +138,9 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 			for (const item of items) {
 				if (!uniqueTitles.has(item.title)) uniqueTitles.set(item.title, item);
 			}
-			if (env.PILOT_TITLE_BUDGET) {
+			if (budget) {
 				try {
-					const budget = env.PILOT_TITLE_BUDGET.getByName("global");
-					const reserved = await budget.fetch(new Request("https://budget.internal/reserve", {
+					const reserved = await budget.getByName("global").fetch(new Request("https://budget.internal/reserve", {
 						method: "POST", body: String(uniqueTitles.size),
 					}));
 					const retryAfter = reserved.status === 429 && reserved.headers.get("retry-after");

@@ -12,8 +12,8 @@ import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
-import { hostedPilotOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_AUTO_STRENGTH_KEY, PILOT_COLLECT, PILOT_COOLDOWN_KEY, PILOT_HOVER_MODE_KEY, PILOT_PAGE_COUNTS,
-	PILOT_PREVIEW_STATE, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY } from "../src/shared/pilot.ts";
+import { hostedScoringOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_AUTO_STRENGTH_KEY, PILOT_COLLECT, PILOT_COOLDOWN_KEY, PILOT_HOVER_MODE_KEY, PILOT_PAGE_COUNTS,
+	PILOT_PREVIEW_STATE, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY, PUBLIC_SCORE_PATH } from "../src/shared/pilot.ts";
 import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
 import { createWorker } from "../worker/index.ts";
 
@@ -1531,14 +1531,19 @@ test("the hidden-card count tracks the current page and Show restores only remai
 	assert.equal(hidden().length, 0);
 });
 
-async function buildFixture(t, mode, env = {}) {
+async function createFixtureBuildDirectory(t, extraFiles = []) {
 	const temp = await mkdtemp(join(tmpdir(), "youfilter-build-test-"));
 	t.after(() => rm(temp, { recursive: true, force: true }));
 	await Promise.all([
-		...["src", "public", "manifest.json", "vite.config.js", "package.json"].map((path) =>
+		...["src", "public", "manifest.json", "vite.config.js", "package.json", ...extraFiles].map((path) =>
 			cp(new URL(path, root), join(temp, path), { recursive: true })),
 		symlink(fileURLToPath(new URL("node_modules", root)), join(temp, "node_modules"), "dir"),
 	]);
+	return temp;
+}
+
+async function buildFixture(t, mode, env = {}) {
+	const temp = await createFixtureBuildDirectory(t);
 	await promisify(execFile)(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--mode", mode], {
 		cwd: temp,
 		env: { ...process.env, ...env },
@@ -1551,7 +1556,7 @@ test("the hosted pilot build uses one validated HTTPS host and scores through th
 	for (const origin of [undefined, "", "http://example.com", "https://*.example.com", "https://127.0.0.1",
 		"https://localhost", "https://a:b@example.com", "https://example.com:8443", "https://example.com/v1/score",
 		"https://example.com?token=1", "https://example.com#route"]) {
-		assert.throws(() => hostedPilotOrigin(origin), /YOUFILTER_PILOT_ORIGIN/);
+		assert.throws(() => hostedScoringOrigin(origin, "YOUFILTER_PILOT_ORIGIN"), /YOUFILTER_PILOT_ORIGIN/);
 	}
 	const origin = "https://youfilter-fixture.example.com";
 	const build = await buildFixture(t, "pilot-hosted", { YOUFILTER_PILOT_ORIGIN: origin + "/" });
@@ -1615,6 +1620,47 @@ test("the local release review enables automatic filtering without pilot tools o
 	await waitFor(() => toggle.textContent === "Allow title sharing and enable");
 	assert.deepEqual(requests, [["Pilot title 0"]]);
 	assert.equal((await session.get())[PILOT_TOKEN_KEY], undefined);
+});
+
+test("the public release ZIP contains token-free negativity filtering and only its HTTPS scoring host", async (t) => {
+	const origin = "https://youfilter-release-fixture.example.com";
+	const temp = await createFixtureBuildDirectory(t, ["scripts"]);
+	const run = promisify(execFile);
+	const build = async (host) => run(process.execPath, ["scripts/packageExtension.mjs", "--version", "0.3.3", "--public-scoring-origin", host], {
+		cwd: temp, timeout: 30_000,
+	});
+	await assert.rejects(build("http://127.0.0.1:8787"), /YOUFILTER_PUBLIC_ORIGIN/);
+	await build(`${origin}/`);
+	const unpacked = join(temp, "unpacked");
+	await run("unzip", ["-q", join(temp, "output/youfilter-0.3.3.zip"), "-d", unpacked]);
+	const release = await readBuild(unpacked);
+	assert.equal(release.manifest.name, "YouFilter.ai - YouTube Video Filter");
+	assert.equal(release.manifest.version, "0.3.3");
+	assert.deepEqual(release.manifest.host_permissions, [`${origin}/*`]);
+	assert.doesNotMatch(release.popupHtml, /id="pilot-(?:token|access|tools|review|page-counts)"/);
+	assert.doesNotMatch(release.backgroundScript, /127\.0\.0\.1|youfilterPilotScore|pilotMetricsV1/);
+	assert.ok(!release.contentScript.includes(PILOT_PAGE_COUNTS));
+
+	const requests = [];
+	const { page, popup } = setup(t, async (url, { body, headers }) => {
+		assert.equal(url, origin + PUBLIC_SCORE_PATH);
+		assert.equal(new Headers(headers).has("Authorization"), false);
+		const { items } = JSON.parse(body);
+		requests.push(items);
+		return automaticTestResponse(items);
+	}, 1, "/", release);
+	const card = page.document.querySelector("ytd-rich-item-renderer");
+	placeCard(page, card);
+	const toggle = popup.querySelector("#pilot-auto-toggle");
+	await waitFor(() => !toggle.disabled);
+	assert.match(popup.querySelector("#pilot-auto-disclosure").textContent, /Cloudflare and TypeSafe/);
+	await delay(175);
+	assert.deepEqual(requests, []);
+	toggle.click();
+	await waitFor(() => card.classList.contains("yt-pilot-preview-blur"));
+	assert.deepEqual(requests, [[{ id: "t1", title: "Pilot title 0" }]]);
+	toggle.click();
+	await waitFor(() => !card.classList.contains("yt-pilot-preview-blur"));
 });
 
 test("pilot cache survives a worker restart, fetches only missing scores, and expires", async (t) => {

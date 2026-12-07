@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWorker, PilotTitleBudget } from "../worker/index.ts";
 import { JEV_MODEL } from "../src/shared/jev.ts";
+import { PUBLIC_SCORE_PATH } from "../src/shared/pilot.ts";
 import { retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
 const env = { TYPESAFE_API_KEY: "test-provider-key", YOUFILTER_PILOT_TOKEN: "test-pilot-token" };
@@ -117,6 +118,70 @@ test("hosted pilot checks its batch allowance after authentication and before Je
 	assert.equal(limited.headers.get("retry-after"), "60");
 	assert.equal(limitChecks, 2);
 	assert.equal(requests, 1);
+});
+
+test("public scoring bypasses Jev until enabled with a limiter and a shared reservation", async () => {
+	const checks = [];
+	const counts = [];
+	let providerCalls = 0;
+	const worker = createWorker(async (_url, init) => {
+		providerCalls++;
+		assert.deepEqual(Object.fromEntries(new Headers(init.headers)), {
+			authorization: "Bearer test-provider-key", "content-type": "application/json",
+		});
+		assert.deepEqual(JSON.parse(init.body).state, { titles: { one: "Example" } });
+		return Response.json({ model: JEV_MODEL, answers: { one: noul(0.92), one_context: noul(0.2) } });
+	});
+	const publicEnv = {
+		SCORING_MODE: "public", PUBLIC_SCORING_ENABLED: "1", TYPESAFE_API_KEY: env.TYPESAFE_API_KEY,
+		PUBLIC_RATE_LIMITER: { async limit({ key }) {
+			checks.push(key);
+			return { success: key !== "192.0.2.30" };
+		} },
+		PUBLIC_TITLE_BUDGET: { getByName(name) {
+			assert.equal(name, "global");
+			return { async fetch(reservation) {
+				counts.push(await reservation.text());
+				return counts.length === 1 ? new Response(null, { status: 204 })
+					: new Response(null, { status: 429, headers: { "Retry-After": "90" } });
+			} };
+		} },
+	};
+	const items = [{ id: "one", title: "Example" }, { id: "two", title: " Example " }];
+	const publicRequest = (ip = "192.0.2.10", body = items) => new Request(`https://public.example.com${PUBLIC_SCORE_PATH}`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", "X-Forwarded-For": "192.0.2.99", ...(ip && { "CF-Connecting-IP": ip }) },
+		body: JSON.stringify({ items: body }),
+	});
+	assert.equal((await worker.fetch(publicRequest(), env)).status, 404);
+	assert.equal((await worker.fetch(request(items), publicEnv)).status, 404);
+	const paused = await worker.fetch(publicRequest(), { ...publicEnv, PUBLIC_SCORING_ENABLED: undefined });
+	assert.equal(paused.status, 503);
+	assert.equal(paused.headers.get("retry-after"), "60");
+	assert.deepEqual(await paused.json(), { error: "scoring_paused" });
+	assert.equal((await worker.fetch(publicRequest(), { ...publicEnv, PUBLIC_RATE_LIMITER: undefined })).status, 503);
+	assert.equal((await worker.fetch(publicRequest(), { ...publicEnv, PUBLIC_TITLE_BUDGET: undefined })).status, 503);
+	assert.equal((await worker.fetch(publicRequest(""), publicEnv)).status, 503);
+	assert.equal((await worker.fetch(publicRequest("192.0.2.10", [items[0], items[0]]), publicEnv)).status, 400);
+	assert.deepEqual(checks, []);
+	assert.deepEqual(counts, []);
+	assert.equal(providerCalls, 0);
+
+	const response = await worker.fetch(publicRequest(), publicEnv);
+	assert.equal(response.status, 200);
+	assert.deepEqual((await response.json()).results, items.map(({ id }) => ({
+		id, status: "ok", negativeProbability: 0.92, contextProbability: 0.2,
+	})));
+	const limited = await worker.fetch(publicRequest("192.0.2.30"), publicEnv);
+	assert.equal(limited.status, 429);
+	assert.deepEqual(await limited.json(), { error: "rate_limited" });
+	const exhausted = await worker.fetch(publicRequest("192.0.2.20"), publicEnv);
+	assert.equal(exhausted.status, 429);
+	assert.equal(exhausted.headers.get("retry-after"), "90");
+	assert.deepEqual(await exhausted.json(), { error: "daily_title_limit" });
+	assert.deepEqual(checks, ["192.0.2.10", "192.0.2.30", "192.0.2.20"]);
+	assert.deepEqual(counts, ["1", "1"]);
+	assert.equal(providerCalls, 1);
 });
 
 test("the hosted budget receives only the deduplicated count and controls new provider attempts", async () => {

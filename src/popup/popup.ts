@@ -12,7 +12,8 @@ import { capturePilotPreview, initializePilotScorePreview } from "./pilotScorePr
 
 declare const __YOUFILTER_PILOT__: boolean;
 declare const __YOUFILTER_AUTOMATIC__: boolean;
-declare const __YOUFILTER_PILOT_ORIGIN__: string;
+declare const __YOUFILTER_SCORING_ORIGIN__: string;
+declare const __YOUFILTER_PUBLIC_SCORING__: boolean;
 declare const __YOUFILTER_MOCK__: boolean;
 
 async function initialize() {
@@ -35,8 +36,9 @@ async function initializeScoring() {
 	const dailyLimitStatus = panel?.querySelector<HTMLElement>("#pilot-daily-limit");
 	const automaticDestination = panel?.querySelector("#pilot-auto-destination");
 	if (!section || !panel || !dailyLimitStatus || !automaticDestination) return;
-	const local = __YOUFILTER_PILOT_ORIGIN__ === LOCAL_PILOT_ORIGIN;
-	automaticDestination.textContent = !__YOUFILTER_PILOT__ ? "the local scoring fixture on this device"
+	const local = __YOUFILTER_SCORING_ORIGIN__ === LOCAL_PILOT_ORIGIN;
+	automaticDestination.textContent = __YOUFILTER_PUBLIC_SCORING__ ? "the YouFilter scoring server on Cloudflare and TypeSafe"
+		: !__YOUFILTER_PILOT__ ? "the local scoring fixture on this device"
 		: local ? "the local YouFilter scoring server and TypeSafe" : "the YouFilter scoring server on Cloudflare and TypeSafe";
 	panel.hidden = false;
 	const showDailyLimit = watchDailyLimit(dailyLimitStatus);
@@ -54,7 +56,7 @@ async function initializeScoring() {
 	const list = section.querySelector("#pilot-results");
 	const destination = section.querySelector("#pilot-destination");
 	if (!form || !tokenField || !button || !simulate || !status || !list || !destination) return;
-	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_PILOT_ORIGIN__).hostname;
+	destination.textContent = local ? "the local Worker" : new URL(__YOUFILTER_SCORING_ORIGIN__).hostname;
 	const workerName = local ? "local Worker" : "hosted Worker";
 	initializePilotPageCounts(section);
 	const refreshMetrics = initializePilotMetrics(section, local ? "local" : "hosted");

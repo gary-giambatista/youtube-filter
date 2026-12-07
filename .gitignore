@@ -5,6 +5,7 @@ dist-mock/
 dist-pilot/
 dist-pilot-hosted/
 dist-release-review/
+dist-release/
 
 # Logs and system files
 npm-debug.log*
