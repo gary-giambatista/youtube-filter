@@ -17,6 +17,7 @@ let pilotCooldown: Promise<PilotCooldown | undefined> | undefined;
 let pilotMetricsWrite = Promise.resolve();
 type PilotScoreScope = {
 	cacheKey: string;
+	incognito: boolean;
 	pending: Map<string, Promise<PilotResponse>>;
 	callers: number;
 	revision: number;
@@ -46,7 +47,8 @@ if (__YOUFILTER_PILOT__) {
 			|| !("titles" in message) || !("token" in message) || !isPilotToken(message.token)) return;
 		const titles = readPilotTitles(message.titles);
 		if (!titles?.length) return;
-		void scoreAndRecordPilotTitles(titles, message.token).then(sendResponse);
+		const incognito = "incognito" in message && message.incognito === true;
+		void scoreAndRecordPilotTitles(titles, message.token, incognito).then(sendResponse);
 		return true;
 	});
 }
@@ -67,10 +69,10 @@ function pausePilotScoring(next: PilotCooldown) {
 	return updated;
 }
 
-async function scoreAndRecordPilotTitles(titles: string[], token: string | undefined, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
+async function scoreAndRecordPilotTitles(titles: string[], token: string | undefined, incognito: boolean, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
 	const metrics = { ...EMPTY_PILOT_METRICS, scoringClicks: Number(!hasConsent),
 		automaticBatches: Number(!!hasConsent), titlesChecked: titles.length };
-	const result: PilotResponse = await scorePilotTitles(titles, token, metrics, hasConsent)
+	const result: PilotResponse = await scorePilotTitles(titles, token, incognito, metrics, hasConsent)
 		.catch(() => ({ error: "unavailable" }));
 	if (!__YOUFILTER_PILOT__) return result;
 	const scored = "rows" in result ? result.rows.filter(({ score }) => score).length : 0;
@@ -86,9 +88,9 @@ async function scoreAndRecordPilotTitles(titles: string[], token: string | undef
 	return result;
 }
 
-async function scorePilotTitles(titles: string[], token: string | undefined, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
-	const scope = await pilotScoreCacheScope(SCORE_URL, token);
-	const active = activePilotScores.get(scope) ?? { cacheKey: scope, pending: new Map(), callers: 0, revision: 0 };
+async function scorePilotTitles(titles: string[], token: string | undefined, incognito: boolean, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
+	const scope = await pilotScoreCacheScope(SCORE_URL, token, incognito);
+	const active = activePilotScores.get(scope) ?? { cacheKey: scope, incognito, pending: new Map(), callers: 0, revision: 0 };
 	activePilotScores.set(scope, active);
 	active.callers++;
 	const revision = active.revision;
@@ -119,7 +121,7 @@ async function scorePilotTitles(titles: string[], token: string | undefined, met
 async function scoreCachedPilotTitles(active: PilotScoreScope, revision: number, titles: string[], token: string | undefined, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
 	const isCurrent = () => active.revision === revision;
 	if (active.cacheReset) await active.cacheReset;
-	const cache = await openPilotScoreCache(active.cacheKey, titles);
+	const cache = await openPilotScoreCache(active.cacheKey, titles, active.incognito);
 	if (!isCurrent()) return { error: "token" };
 	const cachedCount = cache.scores.size;
 	const missing = titles.filter((title) => !cache.scores.has(title));

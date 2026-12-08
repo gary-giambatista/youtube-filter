@@ -111,7 +111,7 @@ async function initializeScoring() {
 			}
 			await chrome.storage.session.set({ [PILOT_TOKEN_KEY]: token });
 			status.textContent = `Scoring ${titles.length} recommendation${titles.length === 1 ? "" : "s"}…`;
-			const response: PilotResponse | undefined = await chrome.runtime.sendMessage({ type: PILOT_SCORE, titles, token });
+			const response: PilotResponse | undefined = await chrome.runtime.sendMessage({ type: PILOT_SCORE, titles, token, incognito: capture.incognito });
 			if (!response || "error" in response) {
 				status.textContent = response?.error === "token" ? `The ${workerName} rejected this pilot token.`
 					: `Scoring unavailable. Check the ${workerName} and try again.`;

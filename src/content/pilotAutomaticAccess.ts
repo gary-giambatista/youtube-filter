@@ -25,7 +25,7 @@ async function readGrant(tabId: number): Promise<Grant | undefined> {
 }
 
 export function initializePilotAutomaticAccess(score: (
-	titles: string[], token: string | undefined, hasConsent: () => Promise<boolean>,
+	titles: string[], token: string | undefined, incognito: boolean, hasConsent: () => Promise<boolean>,
 ) => Promise<PilotResponse>) {
 	async function configure(tabId: number, enabled: boolean, token: unknown) {
 		const key = storageKey(tabId);
@@ -48,7 +48,7 @@ export function initializePilotAutomaticAccess(score: (
 		return null;
 	}
 
-	async function scorePage(tabId: number, batchId: string, titles: string[]) {
+	async function scorePage(tabId: number, batchId: string, titles: string[], incognito: boolean) {
 		const grant = await readGrant(tabId);
 		if (!grant) return null;
 		const hasConsent = async () => (await readGrant(tabId))?.id === grant.id;
@@ -57,7 +57,7 @@ export function initializePilotAutomaticAccess(score: (
 				.catch(() => false);
 			return stillRequested === true && await hasConsent();
 		};
-		const result = await score(titles, grant.token, authorizeUpload);
+		const result = await score(titles, grant.token, incognito, authorizeUpload);
 		if (!await hasConsent()) return null;
 		if (__YOUFILTER_PILOT__ && "rows" in result) {
 			await rememberScoredTitles(result.rows.flatMap(({ title, score }) => score ? [title] : []));
@@ -85,7 +85,7 @@ export function initializePilotAutomaticAccess(score: (
 			&& "titles" in message && "batchId" in message && typeof message.batchId === "string") {
 			const titles = readPilotTitles(message.titles);
 			if (!titles?.length) return;
-			void scorePage(tabId, message.batchId, titles).catch(() => null).then(reply);
+			void scorePage(tabId, message.batchId, titles, sender.tab?.incognito === true).catch(() => null).then(reply);
 			return true;
 		}
 	});

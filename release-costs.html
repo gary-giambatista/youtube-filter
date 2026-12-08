@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouFilter.ai Scoring Cost Forecast</title>
+  <style>
+    :root { color-scheme: light; --paper: #f8f6ef; --surface: #fffdf8; --ink: #192822; --muted: #485a51; --accent: #145640; --line: #cdd5c9; --hero: #153c31; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; }
+    .wrap { width: min(100% - 2rem, 64rem); margin-inline: auto; }
+    header { padding-block: clamp(2rem, 6vw, 4rem); background: var(--hero); color: var(--surface); }
+    header a { color: #d5ebd3; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    :focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    h1, h2, h3, p { margin: 0; }
+    h1, h2 { font-family: Georgia, serif; font-weight: 500; line-height: 1.08; }
+    h1 { margin-block: .65rem .9rem; font-size: clamp(2.45rem, 7vw, 4.6rem); letter-spacing: -.04em; }
+    h2 { margin-bottom: .75rem; font-size: clamp(1.75rem, 4vw, 2.4rem); }
+    header p { max-width: 46rem; }
+    main { padding-block: 2rem 3rem; }
+    main section + section { margin-top: 2rem; padding-top: 1.75rem; border-top: 1px solid var(--line); }
+    .muted { margin-block: .55rem; color: var(--muted); font-size: .9rem; }
+    form { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 1rem; margin-block: 1rem; align-items: start; }
+    fieldset, .results { min-width: 0; margin: 0; padding: 1rem; border: 1px solid var(--line); border-radius: .8rem; background: var(--surface); }
+    fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+    legend { padding-inline: .3rem; font-weight: 700; }
+    .full { grid-column: 1 / -1; }
+    label { display: grid; align-content: start; gap: .3rem; min-width: 0; font-size: .88rem; font-weight: 650; }
+    input, select { width: 100%; min-width: 0; padding: .5rem; font: inherit; background: #fff; color: var(--ink); border: 1px solid #9cae9f; border-radius: .4rem; }
+    .results { border-top: .3rem solid var(--accent); }
+    .results dl { margin: .75rem 0 0; }
+    .results dl div { display: flex; flex-wrap: wrap; gap: .15rem .8rem; justify-content: space-between; padding: .45rem 0; border-top: 1px solid var(--line); }
+    .results dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .total { color: var(--accent); font-weight: 700; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; background: var(--surface); font-size: .95rem; }
+    th, td { padding: .55rem .7rem; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child { text-align: left; }
+    thead { background: #e8f0e4; }
+    @media (max-width: 47rem) { form { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 29rem) { fieldset { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a href="project-plan.html#scoring-cost-forecast">YouFilter.ai project plan</a>
+      <h1>Scoring cost forecast</h1>
+      <p>The December 8 Normal benchmark measured Jev usage on 87 titles. Use the observed rates to estimate a month of filtering at your expected traffic.</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <section aria-labelledby="forecast-title">
+      <h2 id="forecast-title">Estimate monthly costs</h2>
+      <p>Count people who use automatic filtering. Enter the total titles they check per day across their visits and the share served from the cache.</p>
+      <form id="forecast">
+        <fieldset>
+          <legend>Assumptions</legend>
+          <label class="full">Scoring approach
+            <select id="approach">
+              <option value="batch">16-title batches</option>
+              <option value="review-low">Batches with follow-up, lower observed usage</option>
+              <option value="review-high">Batches with follow-up, higher observed usage</option>
+              <option value="single">Single-title baseline</option>
+            </select>
+          </label>
+          <label>Daily filtering users <input id="users" type="number" min="0" max="1000000000" step="1" value="1000" required></label>
+          <label>Titles checked per user per day <input id="titles" type="number" min="0" max="1000000" step="1" value="64" required></label>
+          <label>Cache hits (%) <input id="cache" type="number" min="0" max="100" step="any" value="0" required></label>
+          <label>Days <input id="days" type="number" min="1" max="366" step="1" value="30" required></label>
+          <label>USD per million Jev input tokens <input id="price" type="number" min="0" step="any" value="0.042" required></label>
+          <label>Other monthly costs (USD) <input id="other" type="number" min="0" step="any" value="0" required></label>
+        </fieldset>
+        <div class="results" aria-labelledby="results-title">
+          <h3 id="results-title">Monthly estimate</h3>
+          <dl>
+            <div><dt>Uncached titles</dt><dd><output id="uncached-out" for="users titles cache days">1,920,000</output></dd></div>
+            <div><dt>Estimated Jev calls</dt><dd><output id="calls-out" for="approach users titles cache days">132,414</output></dd></div>
+            <div><dt>Jev cost</dt><dd><output id="jev-out" for="approach users titles cache days price">$22.49</output></dd></div>
+            <div><dt>Other costs</dt><dd><output id="other-out" for="other">$0.00</output></dd></div>
+            <div class="total"><dt>Total</dt><dd><output id="total-out" for="approach users titles cache days price other">$22.49</output></dd></div>
+          </dl>
+          <p id="forecast-status" class="muted" role="status" hidden>Enter values within the ranges shown by the form to update the estimate.</p>
+        </div>
+      </form>
+      <p class="muted">Assumes batch fill and title lengths like this packet. Shorter batches can cost more per title. Jev charges for input tokens. Add hosting to the estimate when you know your plan and usage. <a href="https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost">TypeSafe pricing</a></p>
+    </section>
+
+    <section aria-labelledby="measured-title">
+      <h2 id="measured-title">Measured on the Normal scorecard</h2>
+      <div class="table-wrap">
+        <table aria-label="December 8 benchmark costs and precision">
+          <thead><tr><th scope="col">Approach</th><th scope="col">Calls per 87 titles</th><th scope="col">Precision</th><th scope="col">Jev per 1,000 titles</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Single-title baseline</th><td>87</td><td>45.5%</td><td>$0.02385</td></tr>
+            <tr><th scope="row">16-title batches</th><td>6</td><td>57.1–66.7%</td><td>$0.01172</td></tr>
+            <tr><th scope="row">Batches with follow-up</th><td>7–11</td><td>25.0–66.7%</td><td>$0.01346–$0.01421</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">All 114 requests reported usage. The full benchmark used 123,477 input tokens, estimated at $0.00519. All candidate runs fell below the 90% release target.</p>
+    </section>
+
+    <section aria-labelledby="hosting-title">
+      <h2 id="hosting-title">Cloudflare hosting</h2>
+      <p>Cloudflare Workers Free currently includes 100,000 Worker requests per day and a 10 ms CPU limit per invocation. The SQLite Durable Object has its own free request, compute, and storage limits. If you stay within the free limits, enter $0 for hosting. Workers Paid starts at $5 per account per month, with usage charges above its included allowances.</p>
+      <p class="muted">Use Worker telemetry for hosting usage. The browser sends one request per uncached batch, and any Jev follow-ups run inside the Worker. Budget reservations use the Durable Object. <a href="https://developers.cloudflare.com/workers/platform/pricing/">Workers pricing</a> · <a href="https://developers.cloudflare.com/durable-objects/platform/pricing/">Durable Objects pricing</a></p>
+    </section>
+  </main>
+  <script>
+    const measured = {
+      batch: { tokens: 24269, calls: 6 },
+      'review-low': { tokens: 27889, calls: 7 },
+      'review-high': { tokens: 29428, calls: 11 },
+      single: { tokens: 49394, calls: 87 }
+    };
+    const sampleSize = 87;
+    const form = document.getElementById('forecast');
+    const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+    const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const input = (id) => document.getElementById(id).valueAsNumber;
+    function updateForecast() {
+      const status = document.getElementById('forecast-status');
+      const outputs = form.querySelectorAll('output');
+      if (!form.checkValidity()) {
+        for (const output of outputs) output.value = '—';
+        status.hidden = false;
+        return;
+      }
+      status.hidden = true;
+      const rate = measured[document.getElementById('approach').value];
+      const titles = input('users') * input('titles') * input('days') * (1 - input('cache') / 100);
+      const jev = (titles / sampleSize) * rate.tokens * input('price') / 1_000_000;
+      const other = input('other');
+      document.getElementById('uncached-out').value = whole.format(titles);
+      document.getElementById('calls-out').value = whole.format((titles / sampleSize) * rate.calls);
+      document.getElementById('jev-out').value = dollars.format(jev);
+      document.getElementById('other-out').value = dollars.format(other);
+      document.getElementById('total-out').value = dollars.format(jev + other);
+    }
+    form.addEventListener('input', updateForecast);
+    form.addEventListener('change', updateForecast);
+    form.addEventListener('submit', (event) => event.preventDefault());
+    updateForecast();
+  </script>
+</body>
+</html>

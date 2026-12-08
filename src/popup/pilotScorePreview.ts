@@ -10,14 +10,15 @@ async function activeTabId() {
 	return tab?.id;
 }
 
-export async function capturePilotPreview(): Promise<Capture | undefined> {
-	const tabId = await activeTabId();
+export async function capturePilotPreview(): Promise<(Capture & { incognito: boolean }) | undefined> {
+	const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+	const tabId = tab?.id;
 	if (tabId === undefined) return;
 	const response: unknown = await chrome.tabs.sendMessage(tabId, PILOT_PREVIEW_CAPTURE).catch(() => undefined);
 	if (!response || typeof response !== "object" || !("id" in response) || typeof response.id !== "string"
 		|| !("titles" in response)) return;
 	const titles = readPilotTitles(response.titles);
-	if (titles) return { tabId, id: response.id, titles };
+	if (titles) return { tabId, id: response.id, titles, incognito: tab.incognito === true };
 }
 
 async function sendPageAction(message: unknown, expectedTab?: number) {

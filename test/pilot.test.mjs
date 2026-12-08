@@ -96,6 +96,7 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 		local: {
 			get: async () => structuredClone(localValues),
 			set: async (values) => writeStorage(localValues, values, "local"),
+			remove: async (key) => { delete localValues[key]; },
 		},
 		onChanged: { addListener: (listener) => changeListeners.push(listener) },
 	};
@@ -114,7 +115,7 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 		runInNewContext(backgroundScript, {
 			chrome: {
 				runtime: { id: extensionId, getURL, onMessage: backgroundPort.onMessage },
-				storage: { session },
+				storage: { ...storage, session },
 				tabs: {
 					onRemoved: { addListener: () => {} },
 					sendMessage: (id, message) => {
@@ -165,7 +166,8 @@ function setup(t, workerFetch, titleCount, route = "/", build = localBuild) {
 		return window.document;
 	}
 	page.window.eval(contentScript);
-	return { page: page.window, popup: openPopup(), openPopup, contentPort, backgroundPort, session, restartBackground,
+	return { page: page.window, popup: openPopup(), openPopup, contentPort, backgroundPort, session, local: storage.local, restartBackground,
+		restartBrowser: () => { for (const key of Object.keys(sessionValues)) delete sessionValues[key]; restartBackground(); },
 		advanceClock: (ms) => { clockOffset += ms; } };
 }
 
@@ -1663,10 +1665,10 @@ test("the public release ZIP contains token-free negativity filtering and only i
 	await waitFor(() => !card.classList.contains("yt-pilot-preview-blur"));
 });
 
-test("pilot cache survives a worker restart, fetches only missing scores, and expires", async (t) => {
+test("pilot cache survives a browser restart, fetches only missing scores, and expires after 24 hours", async (t) => {
 	const token = "cache-test-token";
 	const requests = [];
-	const { popup, openPopup, restartBackground, advanceClock, session } = setup(t, async (_url, { body }) => {
+	const { popup, openPopup, restartBrowser, advanceClock, session, local } = setup(t, async (_url, { body }) => {
 		const { items } = JSON.parse(body);
 		requests.push(items.map(({ title }) => title));
 		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: items.map(({ id, title }) =>
@@ -1676,7 +1678,9 @@ test("pilot cache survives a worker restart, fetches only missing scores, and ex
 	await score(popup, token);
 	assert.match(popup.querySelector("#pilot-status").textContent, /Scored 1 of 2/);
 
-	restartBackground();
+	advanceClock(23 * 60 * 60_000);
+	restartBrowser();
+	assert.equal((await session.get())[PILOT_TOKEN_KEY], undefined);
 	const reopened = openPopup();
 	await score(reopened, token);
 	assert.match(reopened.querySelector("#pilot-status").textContent, /Scored 2 of 2 recommendations \(1 cached\)/);
@@ -1685,13 +1689,37 @@ test("pilot cache survives a worker restart, fetches only missing scores, and ex
 	assert.match(reopened.querySelector("#pilot-status").textContent, /2 cached/);
 	assert.equal(requests.length, 2);
 
-	const cache = (await session.get()).pilotScoreCacheV1;
+	const cache = (await local.get()).pilotScoreCacheV1;
 	assert.doesNotMatch(JSON.stringify(cache), /Pilot title|cache-test-token/);
-	advanceClock(5 * 60_000 + 1);
+	advanceClock(60 * 60_000 + 1);
 	await score(reopened, token);
-	assert.deepEqual(requests.at(-1), ["Pilot title 0", "Pilot title 1"]);
+	assert.deepEqual(requests.at(-1), ["Pilot title 0"]);
 	assert.equal(requests.length, 3);
-	assert.doesNotMatch(reopened.querySelector("#pilot-status").textContent, /cached/);
+	assert.match(reopened.querySelector("#pilot-status").textContent, /1 cached/);
+});
+
+test("incognito scoring keeps a separate session cache", async (t) => {
+	const token = "cache-test-token";
+	let requests = 0;
+	const { popup, local, session } = setup(t, async (_url, { body }) => {
+		requests++;
+		const { items } = JSON.parse(body);
+		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: items.map(({ id }) =>
+			({ id, status: "ok", negativeProbability: 0.92, contextProbability: 0.18 })) });
+	}, 1);
+	await score(popup, token);
+	const regularCache = (await local.get()).pilotScoreCacheV1;
+	assert.ok(regularCache);
+	assert.equal((await session.get()).pilotScoreCacheV1, undefined);
+
+	popup.defaultView.chrome.tabs.query = async () => [{ id: 1, incognito: true }];
+	await score(popup, token);
+	assert.equal(requests, 2);
+	assert.deepEqual((await local.get()).pilotScoreCacheV1, regularCache);
+	assert.notEqual((await session.get()).pilotScoreCacheV1.scope, regularCache.scope);
+	await score(popup, token);
+	assert.match(popup.querySelector("#pilot-status").textContent, /1 cached/);
+	assert.equal(requests, 2);
 });
 
 test("overlapping pilot batches reuse scores without reserving shared titles twice", async (t) => {
@@ -1816,7 +1844,7 @@ test("a delayed score cannot restore a cache after the same token was rejected",
 	const delayedResponse = Promise.withResolvers();
 	t.after(delayedResponse.resolve);
 	const requests = [];
-	const { backgroundPort, session } = setup(t, async (_url, { headers, body }) => {
+	const { backgroundPort, local } = setup(t, async (_url, { headers, body }) => {
 		const { items } = JSON.parse(body);
 		const [{ title }] = items;
 		const token = headers.Authorization;
@@ -1836,7 +1864,7 @@ test("a delayed score cannot restore a cache after the same token was rejected",
 	const inFlight = request("Pending title");
 	await waitFor(() => requests.length === 2);
 	assert.deepEqual(await request("Reject this request"), { error: "token" });
-	assert.equal((await session.get()).pilotScoreCacheV1, undefined);
+	assert.equal((await local.get()).pilotScoreCacheV1, undefined);
 
 	const replacement = await request("Pending title", replacementToken);
 	assert.equal(replacement.rows[0].score.negativity, 0.20);
@@ -1986,7 +2014,7 @@ test("a scoring pause keeps cached scores and a later click resumes scoring", as
 });
 
 test("concurrent pilot requests keep a bounded cache without dropping score writes", async (t) => {
-	const { backgroundPort, session } = setup(t, async (_url, { body }) => {
+	const { backgroundPort, session, local, advanceClock } = setup(t, async (_url, { body }) => {
 		const { items } = JSON.parse(body);
 		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: items.map(({ id }) =>
 			({ id, status: "ok", negativeProbability: 0.60, contextProbability: 0.30 })) });
@@ -1996,12 +2024,16 @@ test("concurrent pilot requests keep a bounded cache without dropping score writ
 		token: "concurrent-pilot-token",
 		titles: Array.from({ length: 16 }, (_, index) => `Batch ${batch}, title ${index}`),
 	}, popupSender);
-	const results = await Promise.all(Array.from({ length: 17 }, (_, batch) => sendBatch(batch)));
+	await sendBatch(0);
+	advanceClock(1000);
+	const results = await Promise.all(Array.from({ length: 128 }, (_, batch) => sendBatch(batch + 1)));
 	assert.ok(results.every(({ rows }) => rows.length === 16 && rows.every(({ score }) => score)));
-	const stored = await session.get();
-	assert.equal(Object.keys(stored.pilotScoreCacheV1.entries).length, 256);
-	assert.equal(stored[PILOT_METRICS_KEY].scoringClicks, 17);
-	assert.equal(stored[PILOT_METRICS_KEY].titlesSent, 272);
+	assert.equal(Object.keys((await local.get()).pilotScoreCacheV1.entries).length, 2_048);
+	const metrics = (await session.get())[PILOT_METRICS_KEY];
+	assert.equal(metrics.scoringClicks, 129);
+	assert.equal(metrics.titlesSent, 2_064);
+	assert.equal((await sendBatch(1)).cachedCount, 16);
+	assert.equal((await sendBatch(0)).cachedCount, 0);
 });
 
 test("blind review saves labels across popup openings and exports benchmark-ready JSON without network access", async (t) => {

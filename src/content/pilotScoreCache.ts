@@ -2,8 +2,8 @@ import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../shared/jev";
 import type { PilotRow } from "../shared/pilot";
 
 const STORAGE_KEY = "pilotScoreCacheV1";
-const TTL_MS = 5 * 60_000;
-const MAX_ENTRIES = 256;
+const TTL_MS = 24 * 60 * 60_000;
+const MAX_ENTRIES = 2_048;
 
 type Entry = { score: NonNullable<PilotRow["score"]>; expiresAt: number };
 type Cache = { scope: string; entries: Record<string, Entry> };
@@ -15,37 +15,42 @@ async function digest(value: string) {
 	return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function readSnapshot() {
-	const stored = await chrome.storage.session.get(STORAGE_KEY);
+async function readSnapshot(storage: chrome.storage.StorageArea) {
+	const stored = await storage.get(STORAGE_KEY);
 	return stored[STORAGE_KEY] as Cache | undefined;
 }
 
-async function readCache(scope: string): Promise<Cache["entries"]> {
-	const cache = await readSnapshot();
+async function readCache(storage: chrome.storage.StorageArea, scope: string): Promise<Cache["entries"]> {
+	const cache = await readSnapshot(storage);
 	if (cache?.scope !== scope || !cache.entries) return {};
 	const now = Date.now();
 	return Object.fromEntries(Object.entries(cache.entries).filter(([, entry]) => entry.expiresAt > now));
 }
 
-function updateCache(scope: string, update: (entries: Cache["entries"]) => Cache["entries"]) {
+function updateCache(storage: chrome.storage.StorageArea, scope: string, additions: Cache["entries"]) {
 	pendingWrite = pendingWrite.then(async () => {
-		const entries = update(await readCache(scope));
-		const latest = Object.entries(entries).sort(([, a], [, b]) => b.expiresAt - a.expiresAt).slice(0, MAX_ENTRIES);
-		await chrome.storage.session.set({ [STORAGE_KEY]: { scope, entries: Object.fromEntries(latest) } satisfies Cache });
+		let entries = { ...await readCache(storage, scope), ...additions };
+		const pairs = Object.entries(entries);
+		if (pairs.length > MAX_ENTRIES) {
+			pairs.sort(([, a], [, b]) => b.expiresAt - a.expiresAt);
+			entries = Object.fromEntries(pairs.slice(0, MAX_ENTRIES));
+		}
+		await storage.set({ [STORAGE_KEY]: { scope, entries } satisfies Cache });
 	}).catch(() => {});
 	return pendingWrite;
 }
 
-export function pilotScoreCacheScope(scoreUrl: string, token?: string) {
-	return digest(JSON.stringify([scoreUrl, JEV_MODEL, JEV_CONTEXT_RUBRIC, token]));
+export function pilotScoreCacheScope(scoreUrl: string, token: string | undefined, incognito: boolean) {
+	return digest(JSON.stringify([scoreUrl, JEV_MODEL, JEV_CONTEXT_RUBRIC, token, incognito]));
 }
 
-export async function openPilotScoreCache(scope: string, titles: string[]) {
+export async function openPilotScoreCache(scope: string, titles: string[], incognito: boolean) {
+	const storage = incognito ? chrome.storage.session : chrome.storage.local;
 	const keys = new Map(await Promise.all(titles.map(async (title) => {
 		const key = await digest(JSON.stringify([scope, title]));
 		return [title, key] as const;
 	})));
-	const entries: Cache["entries"] = await readCache(scope).catch(() => ({}));
+	const entries: Cache["entries"] = await readCache(storage, scope).catch(() => ({}));
 	const scores = new Map<string, NonNullable<PilotRow["score"]>>();
 	for (const [title, key] of keys) {
 		const entry = entries[key];
@@ -60,12 +65,12 @@ export async function openPilotScoreCache(scope: string, titles: string[]) {
 				const key = keys.get(title);
 				if (key && score) additions[key] = { score, expiresAt };
 			}
-			if (Object.keys(additions).length) return updateCache(scope, (current) => ({ ...current, ...additions }));
+			if (Object.keys(additions).length) return updateCache(storage, scope, additions);
 		},
 		clear() {
 			pendingWrite = pendingWrite.then(async () => {
-				const cache = await readSnapshot();
-				if (cache?.scope === scope) await chrome.storage.session.remove(STORAGE_KEY);
+				const cache = await readSnapshot(storage);
+				if (cache?.scope === scope) await storage.remove(STORAGE_KEY);
 			}).catch(() => {});
 			return pendingWrite;
 		},
