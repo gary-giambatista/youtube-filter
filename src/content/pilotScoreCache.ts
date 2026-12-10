@@ -1,5 +1,5 @@
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../shared/jev";
-import type { PilotRow } from "../shared/pilot";
+import type { PilotRow, ScoringRubric } from "../shared/pilot";
 
 const STORAGE_KEY = "pilotScoreCacheV1";
 const TTL_MS = 24 * 60 * 60_000;
@@ -40,8 +40,8 @@ function updateCache(storage: chrome.storage.StorageArea, scope: string, additio
 	return pendingWrite;
 }
 
-export function pilotScoreCacheScope(scoreUrl: string, token: string | undefined, incognito: boolean) {
-	return digest(JSON.stringify([scoreUrl, JEV_MODEL, JEV_CONTEXT_RUBRIC, token, incognito]));
+export function pilotScoreCacheScope(scoreUrl: string, token: string | undefined, incognito: boolean, rubric: ScoringRubric = JEV_CONTEXT_RUBRIC) {
+	return digest(JSON.stringify([scoreUrl, JEV_MODEL, rubric, token, incognito]));
 }
 
 export async function openPilotScoreCache(scope: string, titles: string[], incognito: boolean) {

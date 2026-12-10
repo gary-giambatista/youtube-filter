@@ -1,4 +1,6 @@
 import { isClassificationRequest, type Classification, type ClassificationResponse } from "../shared/classification";
+import { JEV_CONTEXT_RUBRIC } from "../shared/jev";
+import { JEV_NORMAL_WATCH_RUBRIC } from "../shared/normalWatch";
 import { isPilotToken, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH,
 	readPilotCooldown, readPilotRows, readPilotTitles, type PilotCooldown, type PilotResponse, type PilotRow } from "../shared/pilot";
 import { EMPTY_PILOT_METRICS, PILOT_METRIC_KEYS, PILOT_METRICS_KEY, readCount, readPilotMetrics, type PilotMetrics } from "../shared/pilotMetrics";
@@ -10,9 +12,10 @@ declare const __YOUFILTER_MOCK__: boolean;
 declare const __YOUFILTER_PILOT__: boolean;
 declare const __YOUFILTER_AUTOMATIC__: boolean;
 declare const __YOUFILTER_SCORING_ORIGIN__: string;
-declare const __YOUFILTER_PUBLIC_SCORING__: boolean;
+declare const __YOUFILTER_RELEASE_SCORER__: boolean;
 
-const SCORE_URL = __YOUFILTER_SCORING_ORIGIN__ + (__YOUFILTER_PUBLIC_SCORING__ ? PUBLIC_SCORE_PATH : PILOT_SCORE_PATH);
+const SCORE_URL = __YOUFILTER_SCORING_ORIGIN__ + (__YOUFILTER_RELEASE_SCORER__ ? PUBLIC_SCORE_PATH : PILOT_SCORE_PATH);
+const SCORE_RUBRIC = __YOUFILTER_RELEASE_SCORER__ ? JEV_NORMAL_WATCH_RUBRIC : JEV_CONTEXT_RUBRIC;
 let pilotCooldown: Promise<PilotCooldown | undefined> | undefined;
 let pilotMetricsWrite = Promise.resolve();
 type PilotScoreScope = {
@@ -89,7 +92,7 @@ async function scoreAndRecordPilotTitles(titles: string[], token: string | undef
 }
 
 async function scorePilotTitles(titles: string[], token: string | undefined, incognito: boolean, metrics: PilotMetrics, hasConsent?: () => Promise<boolean>): Promise<PilotResponse> {
-	const scope = await pilotScoreCacheScope(SCORE_URL, token, incognito);
+	const scope = await pilotScoreCacheScope(SCORE_URL, token, incognito, SCORE_RUBRIC);
 	const active = activePilotScores.get(scope) ?? { cacheKey: scope, incognito, pending: new Map(), callers: 0, revision: 0 };
 	activePilotScores.set(scope, active);
 	active.callers++;
@@ -210,7 +213,7 @@ async function fetchPilotScores(items: { id: string; title: string }[], token: s
 		}
 		if (!response.ok) return;
 		const body: unknown = await response.json();
-		const rows = readPilotRows(body, items);
+		const rows = readPilotRows(body, items, SCORE_RUBRIC);
 		if (!rows) return;
 		const inputTokens = body && typeof body === "object" && "inputTokens" in body
 			? readCount(body.inputTokens) : undefined;

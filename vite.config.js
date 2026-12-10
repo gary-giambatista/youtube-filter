@@ -19,6 +19,7 @@ export default defineConfig(({ mode }) => {
 		__YOUFILTER_AUTOMATIC__: automatic,
 		__YOUFILTER_SCORING_ORIGIN__: JSON.stringify(origin),
 		__YOUFILTER_PUBLIC_SCORING__: release,
+		__YOUFILTER_RELEASE_SCORER__: release || releaseReview,
 	};
 	const defaultBuildDir = mock || automatic ? `dist-${mode}` : "dist";
 	const outDir = release || (!mock && !automatic) ? (process.env.YOUFILTER_BUILD_DIR ?? defaultBuildDir) : defaultBuildDir;

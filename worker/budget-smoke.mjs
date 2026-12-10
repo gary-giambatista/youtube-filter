@@ -7,6 +7,7 @@ import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unstable_readConfig } from "wrangler";
 import { JEV_MODEL } from "../src/shared/jev.ts";
+import { JEV_NORMAL_WATCH_RUBRIC } from "../src/shared/normalWatch.ts";
 import { PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH, readPilotRows } from "../src/shared/pilot.ts";
 
 const { convertV4MiniflareOptions, Miniflare, Response } = createRequire(import.meta.resolve("wrangler"))("miniflare");
@@ -68,7 +69,9 @@ async function startRuntime(paused) {
 				assert.equal(Object.keys(questions).length, 8);
 				titleEvaluations += Object.keys(state.titles).length;
 				if (++providerCalls === 1) return new Response(null, { status: 500 });
-				const answers = Object.fromEntries(Object.keys(questions).map((id) => [id, { type: "noul", noul: 0.4 }]));
+				const answers = Object.fromEntries(Object.entries(questions).map(([id, question]) => [id, question.type === "choice"
+					? { type: "choice", probabilities: { distressing_subject: 0.4, explanatory_context: 0.3, ordinary_or_unclear: 0.3 } }
+					: { type: "noul", noul: 0.4 }]));
 				return Response.json({ model: JEV_MODEL, answers });
 			},
 		}],
@@ -111,7 +114,7 @@ try {
 	for (const response of responses) {
 		if (response.status === 429) await assertDailyLimit(response);
 		else if (response.status === 503) assert.deepEqual(await response.json(), { error: "provider_unavailable" });
-		else assert.ok(readPilotRows(await response.json(), items)?.every(({ score }) => score));
+		else assert.ok(readPilotRows(await response.json(), items, publicScoring ? JEV_NORMAL_WATCH_RUBRIC : undefined)?.every(({ score }) => score));
 	}
 	assert.equal(providerCalls, 4);
 	assert.equal(titleEvaluations, PILOT_BATCH_SIZE);

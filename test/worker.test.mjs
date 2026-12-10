@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWorker, PilotTitleBudget } from "../worker/index.ts";
 import { JEV_MODEL } from "../src/shared/jev.ts";
+import { JEV_NORMAL_WATCH_RUBRIC } from "../src/shared/normalWatch.ts";
 import { PUBLIC_SCORE_PATH } from "../src/shared/pilot.ts";
 import { retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
@@ -129,8 +130,15 @@ test("public scoring bypasses Jev until enabled with a limiter and a shared rese
 		assert.deepEqual(Object.fromEntries(new Headers(init.headers)), {
 			authorization: "Bearer test-provider-key", "content-type": "application/json",
 		});
-		assert.deepEqual(JSON.parse(init.body).state, { titles: { one: "Example" } });
-		return Response.json({ model: JEV_MODEL, answers: { one: noul(0.92), one_context: noul(0.2) } });
+		const { state, questions } = JSON.parse(init.body);
+		assert.deepEqual(state, { titles: { one: "Example", three: "Missing subject score" } });
+		assert.deepEqual(Object.keys(questions), ["one", "three", "one_topic", "three_topic"]);
+		assert.equal(questions.one_topic.type, "choice");
+		return Response.json({ model: JEV_MODEL, answers: {
+			one: noul(0.30), one_topic: { type: "choice", probabilities: {
+				distressing_subject: 0.84, explanatory_context: 0.10, ordinary_or_unclear: 0.06,
+			} }, three: noul(0.99),
+		} });
 	});
 	const publicEnv = {
 		SCORING_MODE: "public", PUBLIC_SCORING_ENABLED: "1", TYPESAFE_API_KEY: env.TYPESAFE_API_KEY,
@@ -147,7 +155,7 @@ test("public scoring bypasses Jev until enabled with a limiter and a shared rese
 			} };
 		} },
 	};
-	const items = [{ id: "one", title: "Example" }, { id: "two", title: " Example " }];
+	const items = [{ id: "one", title: "Example" }, { id: "two", title: " Example " }, { id: "three", title: "Missing subject score" }];
 	const publicRequest = (ip = "192.0.2.10", body = items) => new Request(`https://public.example.com${PUBLIC_SCORE_PATH}`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", "X-Forwarded-For": "192.0.2.99", ...(ip && { "CF-Connecting-IP": ip }) },
@@ -169,9 +177,13 @@ test("public scoring bypasses Jev until enabled with a limiter and a shared rese
 
 	const response = await worker.fetch(publicRequest(), publicEnv);
 	assert.equal(response.status, 200);
-	assert.deepEqual((await response.json()).results, items.map(({ id }) => ({
-		id, status: "ok", negativeProbability: 0.92, contextProbability: 0.2,
-	})));
+	const body = await response.json();
+	assert.equal(body.rubric, JEV_NORMAL_WATCH_RUBRIC);
+	assert.deepEqual(body.results, [
+		{ id: "one", status: "ok", negativeProbability: 0.84 },
+		{ id: "two", status: "ok", negativeProbability: 0.84 },
+		{ id: "three", status: "unavailable" },
+	]);
 	const limited = await worker.fetch(publicRequest("192.0.2.30"), publicEnv);
 	assert.equal(limited.status, 429);
 	assert.deepEqual(await limited.json(), { error: "rate_limited" });
@@ -180,7 +192,7 @@ test("public scoring bypasses Jev until enabled with a limiter and a shared rese
 	assert.equal(exhausted.headers.get("retry-after"), "90");
 	assert.deepEqual(await exhausted.json(), { error: "daily_title_limit" });
 	assert.deepEqual(checks, ["192.0.2.10", "192.0.2.30", "192.0.2.20"]);
-	assert.deepEqual(counts, ["1", "1"]);
+	assert.deepEqual(counts, ["2", "2"]);
 	assert.equal(providerCalls, 1);
 });
 

@@ -1,4 +1,5 @@
 import { buildJevRequest, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
+import { JEV_NORMAL_WATCH_RUBRIC, normalWatchScoring } from "../src/shared/normalWatch.ts";
 import { isPilotToken, PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH } from "../src/shared/pilot.ts";
 import { readCount } from "../src/shared/pilotMetrics.ts";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/retryAfter.ts";
@@ -151,10 +152,12 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 				}
 			}
 			try {
+				const titles = [...uniqueTitles.values()];
+				const providerRequest = publicScoring ? normalWatchScoring.buildRequest(titles) : buildJevRequest(titles, JEV_CONTEXT_RUBRIC);
 				const upstream = await providerFetch(PROVIDER_URL, {
 					method: "POST",
 					headers: { Authorization: `Bearer ${env.TYPESAFE_API_KEY}`, "Content-Type": "application/json" },
-					body: JSON.stringify(buildJevRequest([...uniqueTitles.values()], JEV_CONTEXT_RUBRIC)),
+					body: JSON.stringify(providerRequest),
 					redirect: "manual",
 					signal: AbortSignal.timeout(3_000),
 				});
@@ -171,12 +174,16 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 				const { answers, inputTokens } = provider;
 				const results = items.map(({ id, title }) => {
 					const providerId = uniqueTitles.get(title)!.id;
+					if (publicScoring) {
+						const negativeProbability = normalWatchScoring.readScore(providerId, answers);
+						return negativeProbability === undefined ? { id, status: "unavailable" } : { id, status: "ok", negativeProbability };
+					}
 					const negativeProbability = readJevProbability(answers[providerId]);
 					const contextProbability = readJevProbability(answers[providerId + JEV_CONTEXT_SUFFIX]);
 					if (negativeProbability === undefined || contextProbability === undefined) return { id, status: "unavailable" };
 					return { id, status: "ok", negativeProbability, contextProbability };
 				});
-				return respond({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results, inputTokens });
+				return respond({ model: JEV_MODEL, rubric: publicScoring ? JEV_NORMAL_WATCH_RUBRIC : JEV_CONTEXT_RUBRIC, results, inputTokens });
 			} catch {
 				return respond({ error: "provider_unavailable" }, 503);
 			}

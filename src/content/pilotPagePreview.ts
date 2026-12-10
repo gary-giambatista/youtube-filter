@@ -3,13 +3,14 @@ import { PILOT_AUTOMATIC_BATCH_LIMIT, PILOT_AUTO_CHANGED, PILOT_AUTO_CONFIRM, PI
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotCooldown, readPilotPreviewOptions, readPilotPreviewRows,
 	type PilotAutomaticFailure, type PilotHoverMode, type PilotPageCounts, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState } from "../shared/pilot";
 import { observePilotAutomaticOptions } from "../shared/pilotAutomaticOptions";
-import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../shared/negativity";
+import { matchesScoredNegativity } from "../shared/negativity";
 import { initializePilotHoverPreview } from "./pilotHoverPreview";
 import { initializePilotThumbnailBlur } from "./pilotThumbnailBlur";
 import { extractVideo, feedCards, findFeed, findShorts, isRecommendationRoute,
 	recommendationRouteKey, WATCH_LINKS, type Video } from "./youtube";
 
 declare const __YOUFILTER_PILOT__: boolean;
+declare const __YOUFILTER_RELEASE_SCORER__: boolean;
 
 type Snapshot = { id: string; cards: { element: Element; video: Video }[] };
 type PreviewCard = { video: Video; effect: PilotPreviewEffect; button?: HTMLButtonElement };
@@ -268,9 +269,8 @@ export function initializePilotPagePreview() {
 
 	function renderPreview(preview: ActivePreview, discoveredShorts?: ReadonlySet<Element>) {
 		const { effect, hover: mode, strength } = preview.options;
-		const threshold = NEGATIVITY_MATCH_STRENGTHS[strength];
 		const flagged = new Set(preview.rows.filter(({ score }) =>
-			matchesNegativity(score?.negativity, score?.context, threshold)).map(({ title }) => title));
+			matchesScoredNegativity(score, strength)).map(({ title }) => title));
 		const wanted = new Map<Element, Video>();
 		if (flagged.size) {
 			const candidates = preview.automatic ? availableCards(activeFeed, discoveredShorts, flagged) : preview.snapshot.cards;
@@ -358,7 +358,7 @@ export function initializePilotPagePreview() {
 				fail(result && typeof result === "object" && "error" in result && result.error === "token" ? "token" : "unavailable");
 				return;
 			}
-			const rows = readPilotPreviewRows(result.rows);
+			const rows = readPilotPreviewRows(result.rows, undefined, __YOUFILTER_RELEASE_SCORER__);
 			const expected = new Set(titles);
 			if (!rows || rows.some(({ title }) => !expected.has(title))) {
 				fail("unavailable");

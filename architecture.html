@@ -97,7 +97,7 @@
         <li><h3>YouTube tab</h3><p>After tab opt-in, the content script collects regular video titles in or just below view.</p></li>
         <li><h3>Chrome service worker</h3><p>Checks cached scores and tab consent before sending up to 16 uncached titles and their temporary IDs.</p></li>
         <li><h3>Cloudflare Worker</h3><p>Authenticates the pilot token, validates the batch, deduplicates titles, and reserves scoring capacity.</p></li>
-        <li><h3>TypeSafe Jev</h3><p>Returns a negativity score and an ordinary-context score for each title. Results come back by temporary ID.</p></li>
+        <li><h3>TypeSafe Jev</h3><p>Answers named questions about each title by temporary ID. The public Worker combines the framing and subject answers into a single match score. The private pilot uses negativity and ordinary-context scores.</p></li>
       </ol>
       <p>The content script uses the selected strength and context cutoff to blur or hide matching cards. Changing strength or appearance reapplies available scores locally. Titles without usable scores stay visible. Hide Shorts operates in the tab and uses Chrome’s saved setting.</p>
       <p class="refs"><a href="README.md#test-automatic-negativity-filtering">Pilot walkthrough</a> <a href="src/shared/negativity.ts">Decision cutoffs</a></p>
@@ -132,7 +132,7 @@
     <section id="data" aria-labelledby="data-title">
       <h2 id="data-title">Data and storage</h2>
       <dl class="rows">
-        <div><dt>Chrome on device</dt><dd>Settings and up to 2,048 title fingerprints and score pairs use local extension storage. Scores can be reused for 24 hours, including after a browser restart. Cache writes discard expired scores. Tab consent and the pilot token use session storage, as does the separate cache for incognito scores. Manual Blind review labels stay on device and can be exported as JSON.</dd></div>
+        <div><dt>Chrome on device</dt><dd>Settings and up to 2,048 cached scores indexed by title fingerprints use local extension storage. Scores can be reused for 24 hours, including after a browser restart. Cache writes discard expired scores. Tab consent and the pilot token use session storage, as does the separate cache for incognito scores. Manual Blind review labels stay on device and can be exported as JSON.</dd></div>
         <div><dt>Scoring request</dt><dd>Automatic opt-in or a manual score action sends title text and temporary batch IDs to the pilot, with the pilot token in the authorization header. The Worker sends deduplicated title text, IDs, and scoring instructions to Jev with its own server-side key.</dd></div>
         <div><dt>Hosted retention</dt><dd>The application stores a daily usage total and the UTC day in the Durable Object. Pilot invocation logs and traces are disabled. Cloudflare processes connection metadata. Gary confirmed that TypeSafe enabled zero data retention for the project’s account on December 8. The production Worker needs a key from that organization.</dd></div>
       </dl>
@@ -153,7 +153,7 @@
 
     <section id="public-scoring" aria-labelledby="public-scoring-title">
       <h2 id="public-scoring-title">Public scoring design</h2>
-      <p class="callout">The public Worker profile and ZIP packaging are implemented and tested locally. The checked-in profile has scoring paused and no public route. A scorer that passes the Normal holdout and a verified production host are still needed.</p>
+      <p class="callout">The public Worker uses the Watch-focused scorer that passed the independent Normal holdout. The Worker and ZIP packaging are tested locally. The checked-in profile has scoring paused and no public route. Production still needs a verified host and daily allowance.</p>
       <ol class="steps">
         <li>Choose the Jev rubric and batching approach using a fresh blind review and measured cost. Use the same scoring contract in the production Worker and the packaged extension.</li>
         <li>Use the separate public profile for free filtering. It rate-limits requests using Cloudflare’s client IP header and reserves each deduplicated title against its own daily allowance. Keep credentials and the pause switch on the server. Reserve capacity for any follow-up provider calls when the validated scorer is integrated.</li>

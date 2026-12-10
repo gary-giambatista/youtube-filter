@@ -1,5 +1,6 @@
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "./jev.ts";
-import { readNegativityStrength, type NegativityStrength } from "./negativity.ts";
+import { readNegativityStrength, type NegativityScore, type NegativityStrength } from "./negativity.ts";
+import { JEV_NORMAL_WATCH_RUBRIC } from "./normalWatch.ts";
 
 export const LOCAL_PILOT_ORIGIN = "http://127.0.0.1:8787";
 export const PILOT_SCORE_PATH = "/v1/score";
@@ -43,8 +44,10 @@ export function readPilotHoverMode(value: unknown): PilotHoverMode {
 
 export type PilotRow = {
 	title: string;
-	score?: { negativity: number; context: number };
+	score?: NegativityScore;
 };
+
+export type ScoringRubric = typeof JEV_CONTEXT_RUBRIC | typeof JEV_NORMAL_WATCH_RUBRIC;
 
 export type PilotPreviewOptions = {
 	effect: PilotPreviewEffect;
@@ -115,7 +118,7 @@ function isProbability(value: unknown): value is number {
 	return typeof value === "number" && value >= 0 && value <= 1;
 }
 
-export function readPilotPreviewRows(value: unknown, limit = PILOT_BATCH_SIZE): PilotRow[] | undefined {
+export function readPilotPreviewRows(value: unknown, limit = PILOT_BATCH_SIZE, combinedScore = false): PilotRow[] | undefined {
 	if (!Array.isArray(value) || value.length > limit) return;
 	const rows: PilotRow[] = [];
 	for (const row of value as unknown[]) {
@@ -125,17 +128,22 @@ export function readPilotPreviewRows(value: unknown, limit = PILOT_BATCH_SIZE): 
 		if (score === undefined) {
 			rows.push({ title: row.title });
 		} else {
-			if (!score || typeof score !== "object" || !("negativity" in score) || !isProbability(score.negativity)
-				|| !("context" in score) || !isProbability(score.context)) return;
-			rows.push({ title: row.title, score: { negativity: score.negativity, context: score.context } });
+			if (!score || typeof score !== "object" || !("negativity" in score) || !isProbability(score.negativity)) return;
+			if (combinedScore) {
+				if ("context" in score) return;
+				rows.push({ title: row.title, score: { negativity: score.negativity } });
+			} else {
+				if (!("context" in score) || !isProbability(score.context)) return;
+				rows.push({ title: row.title, score: { negativity: score.negativity, context: score.context } });
+			}
 		}
 	}
 	return rows;
 }
 
-export function readPilotRows(payload: unknown, items: { id: string; title: string }[]): PilotRow[] | undefined {
+export function readPilotRows(payload: unknown, items: { id: string; title: string }[], rubric: ScoringRubric = JEV_CONTEXT_RUBRIC): PilotRow[] | undefined {
 	if (!payload || typeof payload !== "object" || !("model" in payload) || payload.model !== JEV_MODEL
-		|| !("rubric" in payload) || payload.rubric !== JEV_CONTEXT_RUBRIC
+		|| !("rubric" in payload) || payload.rubric !== rubric
 		|| !("results" in payload) || !Array.isArray(payload.results) || payload.results.length > items.length) return;
 
 	const requested = new Set(items.map(({ id }) => id));
@@ -145,9 +153,9 @@ export function readPilotRows(payload: unknown, items: { id: string; title: stri
 		if (!result || typeof result !== "object" || !("id" in result) || typeof result.id !== "string"
 			|| !requested.has(result.id) || seen.has(result.id)) return;
 		seen.add(result.id);
-		if ("status" in result && result.status === "ok"
-			&& "negativeProbability" in result && isProbability(result.negativeProbability)
-			&& "contextProbability" in result && isProbability(result.contextProbability)) {
+		if (!("status" in result) || result.status !== "ok" || !("negativeProbability" in result) || !isProbability(result.negativeProbability)) continue;
+		if (rubric === JEV_NORMAL_WATCH_RUBRIC) byId.set(result.id, { negativity: result.negativeProbability });
+		else if ("contextProbability" in result && isProbability(result.contextProbability)) {
 			byId.set(result.id, { negativity: result.negativeProbability, context: result.contextProbability });
 		}
 	}

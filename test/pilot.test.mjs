@@ -12,6 +12,7 @@ import { runInNewContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { readHoldoutExamples } from "../eval/jev.ts";
 import { JEV_CONTEXT_RUBRIC, JEV_MODEL } from "../src/shared/jev.ts";
+import { JEV_NORMAL_WATCH_RUBRIC } from "../src/shared/normalWatch.ts";
 import { hostedScoringOrigin, LOCAL_PILOT_ORIGIN, PILOT_AUTO_SCORE, PILOT_AUTO_STRENGTH_KEY, PILOT_COLLECT, PILOT_COOLDOWN_KEY, PILOT_HOVER_MODE_KEY, PILOT_PAGE_COUNTS,
 	PILOT_PREVIEW_STATE, PILOT_SCORE, PILOT_SCORE_PATH, PILOT_TOKEN_KEY, PUBLIC_SCORE_PATH } from "../src/shared/pilot.ts";
 import { PILOT_METRICS_KEY } from "../src/shared/pilotMetrics.ts";
@@ -1594,12 +1595,12 @@ test("the local release review enables automatic filtering without pilot tools o
 	assert.doesNotMatch(build.backgroundScript, /youfilterPilotScore|pilotReviewScored:|pilotMetricsV1/);
 	const requests = [];
 	const { page, popup, session, backgroundPort } = setup(t, async (url, { body, headers }) => {
-		assert.equal(url, PILOT_SCORE_URL);
+		assert.equal(url, LOCAL_PILOT_ORIGIN + PUBLIC_SCORE_PATH);
 		assert.equal(headers.Authorization, undefined);
 		const { items } = JSON.parse(body);
 		requests.push(items.map(({ title }) => title));
-		return Response.json({ model: JEV_MODEL, rubric: JEV_CONTEXT_RUBRIC, results: [
-			{ id: items[0].id, status: "ok", negativeProbability: 0.92, contextProbability: 0.2 },
+		return Response.json({ model: JEV_MODEL, rubric: JEV_NORMAL_WATCH_RUBRIC, results: [
+			{ id: items[0].id, status: "ok", negativeProbability: 0.84 },
 		] });
 	}, 1, "/", build);
 	const card = page.document.querySelector("ytd-rich-item-renderer");
@@ -1644,12 +1645,29 @@ test("the public release ZIP contains token-free negativity filtering and only i
 	assert.ok(!release.contentScript.includes(PILOT_PAGE_COUNTS));
 
 	const requests = [];
-	const { page, popup } = setup(t, async (url, { body, headers }) => {
+	const worker = createWorker(async (_url, { body }) => {
+		const { questions } = JSON.parse(body);
+		assert.deepEqual(Object.keys(questions), ["t1", "t1_topic"]);
+		assert.equal(questions.t1_topic.type, "choice");
+		return Response.json({ model: JEV_MODEL, answers: {
+			t1: { type: "noul", noul: 0.40 }, t1_topic: { type: "choice", probabilities: {
+				distressing_subject: 0.84, explanatory_context: 0.10, ordinary_or_unclear: 0.06,
+			} },
+		} });
+	});
+	const publicEnv = {
+		SCORING_MODE: "public", PUBLIC_SCORING_ENABLED: "1", TYPESAFE_API_KEY: "fixture-provider-key",
+		PUBLIC_RATE_LIMITER: { limit: async () => ({ success: true }) },
+		PUBLIC_TITLE_BUDGET: { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
+	};
+	const { page, popup } = setup(t, async (url, init) => {
 		assert.equal(url, origin + PUBLIC_SCORE_PATH);
-		assert.equal(new Headers(headers).has("Authorization"), false);
-		const { items } = JSON.parse(body);
+		assert.equal(new Headers(init.headers).has("Authorization"), false);
+		const { items } = JSON.parse(init.body);
 		requests.push(items);
-		return automaticTestResponse(items);
+		const headers = new Headers(init.headers);
+		headers.set("CF-Connecting-IP", "192.0.2.10");
+		return worker.fetch(new Request(url, { ...init, headers }), publicEnv);
 	}, 1, "/", release);
 	const card = page.document.querySelector("ytd-rich-item-renderer");
 	placeCard(page, card);

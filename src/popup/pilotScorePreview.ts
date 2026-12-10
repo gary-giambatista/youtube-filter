@@ -1,4 +1,4 @@
-import { matchesNegativity, NEGATIVITY_CONTEXT_LIMIT, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength } from "../shared/negativity";
+import { matchesScoredNegativity, NEGATIVITY_CONTEXT_LIMIT, NEGATIVITY_MATCH_STRENGTHS, readNegativityStrength } from "../shared/negativity";
 import { PILOT_AUTOMATIC_TITLE_LIMIT, PILOT_PREVIEW_APPLY, PILOT_PREVIEW_CAPTURE,
 	PILOT_PREVIEW_CLEAR, PILOT_PREVIEW_STATE, PILOT_PREVIEW_UPDATE, readPilotHoverMode, readPilotPreviewOptions,
 	readPilotPreviewRows, readPilotTitles, type PilotPreviewEffect, type PilotPreviewOptions, type PilotPreviewState, type PilotRow } from "../shared/pilot";
@@ -93,10 +93,11 @@ export function initializePilotScorePreview(section: Element, list: Element) {
 			const row = document.createElement("li");
 			const details = document.createElement("small");
 			if (score) {
-				const match = matchesNegativity(score.negativity, score.context, threshold);
+				const match = matchesScoredNegativity(score, options.strength);
 				if (match) flagCount++;
 				const decision = match ? "Would flag" : "Would keep";
-				details.textContent = `Negativity ${percent.format(score.negativity)} · Ordinary context ${percent.format(score.context)} · ${decision}`;
+				const context = score.context === undefined ? "" : ` · Ordinary context ${percent.format(score.context)}`;
+				details.textContent = `Negativity ${percent.format(score.negativity)}${context} · ${decision}`;
 			} else {
 				details.textContent = "Score unavailable";
 			}
