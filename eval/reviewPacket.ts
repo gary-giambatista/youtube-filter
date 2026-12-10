@@ -190,6 +190,9 @@ updateProgress();
 export function renderReviewPacket(titles: readonly string[], kind: "holdout" | "second-review" = "second-review") {
 	const scriptHash = createHash("sha256").update(reviewScript).digest("base64");
 	const titleData = JSON.stringify(titles).replaceAll("<", "\\u003c");
+	const guidance = kind === "holdout"
+		? "For Normal, flag personal ridicule, pile-ons, fear bait, and titles centered on distressing real-world subjects. Plainly worded titles about war, fatal events, or major financial crashes can qualify. Keep ordinary news, reviews, advice, games, fiction, and ambiguous titles."
+		: "Flag personal ridicule, pile-ons, or alarmist hooks. Keep ordinary reporting, reviews, games, and unclear titles.";
 	return `<!doctype html>
 <html lang="en">
 <head>
@@ -216,7 +219,7 @@ export function renderReviewPacket(titles: readonly string[], kind: "holdout" | 
 <body>
   <main>
     <h1>YouFilter title review</h1>
-    <p>Label from the title alone. Flag personal ridicule, pile-ons, or alarmist hooks. Keep ordinary reporting, reviews, games, and unclear titles. Use Skip if you want to leave a title unlabeled.</p>
+    <p>Label from the title alone. ${guidance} Use Skip if you want to leave a title unlabeled.</p>
     <p>Download your labels before closing this page. Reopen this packet and load your saved JSON to continue. The page reads the file locally.</p>
     <div class="saved-labels">
       <label for="load-labels">Load saved labels</label>

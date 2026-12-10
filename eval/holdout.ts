@@ -14,6 +14,7 @@ import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/neg
 import { AMBIGUITY_CUTOFFS, compactContextScoring, createBundledReview } from "./bundledReview.ts";
 import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeBatches, makeHoldoutExamples, measure, measureBatches, MIN_INTERVAL_MS,
 	QUALITY_GATE, readExamples, summarize } from "./jev.ts";
+import { normalCandidates } from "./normalScoring.ts";
 import { readReviewPacketTitles } from "./packetTitles.ts";
 
 const SEEDS = ["a", "b"];
@@ -22,7 +23,7 @@ const TARGETED_ATTACK_CUTOFF = 0.9;
 const BUNDLED_CUTOFFS = { attack: TARGETED_ATTACK_CUTOFF, keep: KEEP_CONTEXT_CUTOFF, ...AMBIGUITY_CUTOFFS };
 const REVIEW_GROUPINGS = ["pooled", "feed-batches", "paired-feed-batches"] as const;
 type ReviewGrouping = typeof REVIEW_GROUPINGS[number];
-type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled" | "compact" | "compare-groupings"
+type FlagReview = boolean | "keep-context" | "all-flags" | "context-conflicts" | "bundled" | "compact" | "compare-groupings" | keyof typeof normalCandidates
 	| Exclude<ReviewGrouping, "pooled">;
 const flagReviews = {
 	confirm: { rubric: JEV_CONFIRMATION_RUBRIC, cutoff: 0.9, includeWeak: false, keepFlag: (score: number, cutoff: number) => score >= cutoff },
@@ -153,11 +154,13 @@ export async function evaluateHoldout(
 	const baselineMeasurement = await measure(client, examples, 1, SEEDS[0], interval, rubric);
 	const grouping = flagReview === "feed-batches" || flagReview === "paired-feed-batches" ? flagReview : "pooled";
 	const compareGroupings = flagReview === "compare-groupings";
+	const candidate = flagReview === "single-question" || flagReview === "normal-topics" ? normalCandidates[flagReview] : undefined;
 	const compact = flagReview === "compact" || compareGroupings || grouping !== "pooled";
+	const batchScoring = candidate?.scoring ?? (compact ? compactContextScoring : rubric);
 	const measurements: (typeof baselineMeasurement)[] = [];
 	for (const seed of SEEDS) {
 		if (interval) await delay(interval);
-		measurements.push(await measure(client, examples, PILOT_BATCH_SIZE, seed, interval, compact ? compactContextScoring : rubric));
+		measurements.push(await measure(client, examples, PILOT_BATCH_SIZE, seed, interval, batchScoring));
 	}
 
 	function summarizeUsage(initial: typeof baselineMeasurement, followUp?: typeof baselineMeasurement) {
@@ -174,13 +177,13 @@ export async function evaluateHoldout(
 		};
 	}
 
-	function summarizeStrength(threshold: number) {
+	function summarizeStrength(threshold: number, batchThreshold = threshold) {
 		const baseline = {
 			...summarize(examples, baselineMeasurement, threshold, undefined, DEFAULT_CONTEXT_LIMIT),
 			usagePerThousandTitles: summarizeUsage(baselineMeasurement).usagePerThousandTitles,
 		};
 		const batched = measurements.map((measurement) => {
-			const scores = summarize(examples, measurement, threshold, baselineMeasurement, DEFAULT_CONTEXT_LIMIT);
+			const scores = summarize(examples, measurement, batchThreshold, baselineMeasurement, DEFAULT_CONTEXT_LIMIT, threshold);
 			return {
 				...scores,
 				gate: checkQualityGate(scores, baseline),
@@ -195,7 +198,7 @@ export async function evaluateHoldout(
 		};
 	}
 
-	const normal = summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.normal);
+	const normal = summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.normal, candidate?.cutoff);
 	const { normal: cutoff, weak } = NEGATIVITY_MATCH_STRENGTHS;
 	function conflictsWithContext(measurement: typeof baselineMeasurement, id: string) {
 		const score = measurement.scores.get(id);
@@ -350,15 +353,18 @@ export async function evaluateHoldout(
 		...(flagReview === "context-conflicts" && { contextConflictReview: await reviewBatches("all-flags", true) }),
 		...((flagReview === "bundled" || compact) && !compareGroupings && { bundledReview: await reviewBundledBatches(grouping) }),
 		...(compareGroupings && { groupingComparison: await compareReviewGroupings() }),
-		strengthComparisons: {
+		...(candidate ? { candidate: { rubric: flagReview, cutoff: candidate.cutoff } } : { strengthComparisons: {
 			weak: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.weak),
 			strong: summarizeStrength(NEGATIVITY_MATCH_STRENGTHS.strong),
-		},
+		} }),
 		caseSources: Object.fromEntries(examples.map(({ id }, index) => [id, prepared.sources[index]])),
 	};
 }
 
 function validateReviewRubric(flagReview: FlagReview, rubric: string) {
+	if ((flagReview === "single-question" || flagReview === "normal-topics") && rubric !== JEV_CONTEXT_RUBRIC) {
+		throw new Error(`The ${flagReview} candidate uses ${JEV_CONTEXT_RUBRIC} as its single-title baseline.`);
+	}
 	if ((flagReview === "context-conflicts" || flagReview === "bundled") && !isJevContextRubric(rubric)) {
 		throw new Error("This flag review requires a rubric with a separate context score.");
 	}
@@ -384,11 +390,13 @@ async function main() {
 			"review-feed-batches": { type: "boolean" },
 			"pool-adjacent": { type: "boolean" },
 			"compare-review-groupings": { type: "boolean" },
+			"single-question-candidate": { type: "boolean" },
+			"normal-topics-candidate": { type: "boolean" },
 		},
 		allowPositionals: true,
 	});
 	if (!positionals.length && !(values.prepare && values.packet)) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact | --review-feed-batches [--pool-adjacent] | --compare-review-groupings] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact | --review-feed-batches [--pool-adjacent] | --compare-review-groupings | --single-question-candidate | --normal-topics-candidate] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
 	}
 	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
 		throw new Error(`Use one of ${[...JEV_CONTEXT_RUBRICS, JEV_EXPLICIT_FRAMING_RUBRIC].join(", ")} for --rubric.`);
@@ -401,16 +409,19 @@ async function main() {
 	const reviewBundled = values["review-bundled"];
 	const reviewFeedBatches = values["review-feed-batches"];
 	const compareGroupings = values["compare-review-groupings"];
+	const singleQuestion = values["single-question-candidate"];
+	const normalTopics = values["normal-topics-candidate"];
+	const candidate = normalTopics ? "normal-topics" : singleQuestion ? "single-question" : undefined;
 	const reviewCompact = values["review-compact"] || reviewFeedBatches || compareGroupings;
 	if (values["pool-adjacent"] && !reviewFeedBatches) throw new Error("--pool-adjacent requires --review-feed-batches.");
 	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags, reviewContextConflicts, reviewBundled,
-		values["review-compact"], reviewFeedBatches, compareGroupings].filter(Boolean).length > 1) {
+		values["review-compact"], reviewFeedBatches, compareGroupings, singleQuestion, normalTopics].filter(Boolean).length > 1) {
 		throw new Error("Choose one flag review option at a time.");
 	}
 	const grouping = values["pool-adjacent"] ? "paired-feed-batches" : reviewFeedBatches ? "feed-batches" : "pooled";
-	const flagReview = compareGroupings ? "compare-groupings" : grouping !== "pooled" ? grouping : reviewCompact ? "compact"
+	const flagReview = candidate ?? (compareGroupings ? "compare-groupings" : grouping !== "pooled" ? grouping : reviewCompact ? "compact"
 		: reviewBundled ? "bundled" : reviewContextConflicts ? "context-conflicts" : reviewAllFlags ? "all-flags"
-		: reviewBorderlineContext ? "keep-context" : (confirmBorderline ?? false);
+		: reviewBorderlineContext ? "keep-context" : (confirmBorderline ?? false));
 	validateReviewRubric(flagReview, rubric);
 	const prepared = await prepareReviews(positionals, values.exclude, values.packet);
 	const { items, sample } = prepared;
@@ -425,6 +436,17 @@ async function main() {
 			sample,
 			canBenchmark,
 			plannedRequests: canBenchmark ? items.length + batchRequests : 0,
+			...(candidate && {
+				candidate: { rubric: candidate, cutoff: normalCandidates[candidate].cutoff },
+				model: JEV_MODEL,
+				batchSize: PILOT_BATCH_SIZE,
+				seeds: SEEDS,
+				cutoffs: { negativity: NEGATIVITY_MATCH_STRENGTHS.normal, context: DEFAULT_CONTEXT_LIMIT },
+				criteria: QUALITY_GATE,
+				...(sample.packet && {
+					maximumRequestsForFullPacket: eligible >= 2 ? eligible + SEEDS.length * Math.ceil(eligible / PILOT_BATCH_SIZE) : 0,
+				}),
+			}),
 			...(confirmBorderline && { maximumConfirmationRequests: batchRequests }),
 			...(reviewBorderlineContext && { maximumContextReviewRequests: batchRequests }),
 			...(reviewAllFlags && { maximumAllFlagReviewRequests: batchRequests }),

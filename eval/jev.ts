@@ -144,7 +144,7 @@ export async function measureBatches(client: TypeSafeClient, batches: Example[][
 
 type Measurement = Awaited<ReturnType<typeof measure>>;
 
-export function summarize(examples: Example[], measurement: Measurement, threshold: number, baseline?: Measurement, contextLimit = DEFAULT_CONTEXT_LIMIT) {
+export function summarize(examples: Example[], measurement: Measurement, threshold: number, baseline?: Measurement, contextLimit = DEFAULT_CONTEXT_LIMIT, baselineThreshold = threshold) {
 	const { scores, contextScores, ...stats } = measurement;
 	const falsePositiveIds: string[] = [];
 	const falseNegativeIds: string[] = [];
@@ -161,8 +161,8 @@ export function summarize(examples: Example[], measurement: Measurement, thresho
 			: score !== undefined && score >= threshold;
 		const before = baseline?.scores.get(id);
 		const previousContext = baseline?.contextScores?.get(id);
-		const baselineFlagged = baseline?.contextScores ? matchesNegativity(before, previousContext, threshold, contextLimit)
-			: before !== undefined && before >= threshold;
+		const baselineFlagged = baseline?.contextScores ? matchesNegativity(before, previousContext, baselineThreshold, contextLimit)
+			: before !== undefined && before >= baselineThreshold;
 		if (score !== undefined && before !== undefined && flagged !== baselineFlagged) changedIds.push(id);
 		if (flagged && negative) truePositive++;
 		if (flagged && !negative) falsePositiveIds.push(id);

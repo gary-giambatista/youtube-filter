@@ -53,6 +53,14 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	const explicitFraming = JSON.parse((await run("--prepare", "--rubric", "negativity-choice-v2")).stdout);
 	assert.equal(explicitFraming.rubric, "negativity-choice-v2");
 	assert.equal(explicitFraming.plannedRequests, 4);
+	const singleQuestionPlan = JSON.parse((await run("--prepare", "--single-question-candidate")).stdout);
+	assert.deepEqual(singleQuestionPlan.candidate, { rubric: "single-question", cutoff: 0.86 });
+	assert.deepEqual(singleQuestionPlan.cutoffs, { negativity: 0.89, context: 0.6 });
+	assert.equal(singleQuestionPlan.plannedRequests, 4);
+	const normalTopicsPlan = JSON.parse((await run("--prepare", "--normal-topics-candidate")).stdout);
+	assert.deepEqual(normalTopicsPlan.candidate, { rubric: "normal-topics", cutoff: 0.83 });
+	assert.equal(normalTopicsPlan.plannedRequests, 4);
+	await assert.rejects(run("--prepare", "--normal-topics-candidate", "--single-question-candidate"), /Choose one flag review option/);
 	const confirmationPlan = JSON.parse((await run("--prepare", "--confirm-borderline")).stdout);
 	assert.equal(confirmationPlan.plannedRequests, 4);
 	assert.equal(confirmationPlan.maximumConfirmationRequests, 2);
@@ -515,9 +523,16 @@ test("the holdout gate uses both batch orders and excludes disputed and previous
 				assert.notEqual(title, "Disputed headline");
 				assert.notEqual(title, "Previously reviewed title");
 				const negative = title === "Z hostile headline";
+				if (Object.hasOwn(questions, id + "_topic")) {
+					answers[id] = { type: "noul", noul: 0.1 };
+					if (!(negative && requests.length === 4)) answers[id + "_topic"] = { type: "noul", noul: negative ? 0.83 : 0.82 };
+					continue;
+				}
 				const keepScore = requests.length === 4 ? 0.95 : requests.length === 3 ? 0.86 : 0.1;
-				answers[id] = { type: "noul", noul: negative ? 0.89 : keepScore };
-				if (!(negative && requests.length === 4)) answers[id + "_context"] = { type: "noul", noul: 0.1 };
+				const hasContext = Object.hasOwn(questions, id + "_context");
+				const score = hasContext ? negative ? 0.89 : keepScore : negative ? 0.86 : 0.85;
+				answers[id] = { type: "noul", noul: score };
+				if (hasContext && !(negative && requests.length === 4)) answers[id + "_context"] = { type: "noul", noul: 0.1 };
 			}
 			return Response.json({ model: JEV_MODEL, answers, usage: { input_tokens: 20, output_tokens: 4 } });
 		},
@@ -546,4 +561,21 @@ test("the holdout gate uses both batch orders and excludes disputed and previous
 	assert.match(questionsSeen.t002.instructions, /main reason to click/);
 	assert.match(questionsSeen.t002_context.instructions, /primarily offer concrete information/);
 	assert.deepEqual(candidate.batched[1].missingIds, ["t002"]);
+
+	requests.length = 0;
+	const single = await evaluateHoldout(client, prepared, 0, undefined, "single-question");
+	assert.deepEqual(requests, [1, 1, 2, 2]);
+	assert.deepEqual(Object.keys(questionsSeen).sort(), ["t001", "t002"]);
+	assert.equal(single.passed, true);
+	assert.equal(single.baseline.inputTokens, 40);
+	assert.deepEqual(single.batched.map(({ precision, recall, changedIds }) => [precision, recall, changedIds]), [[1, 1, []], [1, 1, []]]);
+
+	requests.length = 0;
+	const topics = await evaluateHoldout(client, prepared, 0, undefined, "normal-topics");
+	assert.deepEqual(requests, [1, 1, 2, 2]);
+	assert.match(questionsSeen.t002_topic.instructions, /a distressing real-world subject/);
+	assert.equal(topics.batched[0].precision, 1);
+	assert.equal(topics.batched[0].recall, 1);
+	assert.deepEqual(topics.batched[1].missingIds, ["t002"]);
+	assert.equal(topics.passed, false);
 });

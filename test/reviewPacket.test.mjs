@@ -63,6 +63,7 @@ test("fresh packets deduplicate titles and exclude previous datasets before revi
 	const { stdout } = await runPacket();
 	assert.deepEqual(readReviewPacketTitles(stdout).sort(), ["FRESH ONE", "Fresh two"]);
 	assert.match(stdout, /data-filename="youfilter-holdout\.json"/);
+	assert.match(stdout, /Plainly worded titles about war, fatal events, or major financial crashes can qualify/);
 	assert.doesNotMatch(stdout, /old   news|OLD REVIEW|development\.tsv|tuned-review\.json/);
 	await assert.rejects(runPacket("--report", review), /Usage:/);
 	await writeFile(input, "old news\nold review\n");

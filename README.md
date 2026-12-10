@@ -141,6 +141,10 @@ Use `--rubric negativity-context-v3` to test revised context wording for ordinar
 
 Use `--rubric negativity-choice-v2` to test one choice question per title. The negativity score is the sum of the probabilities for direct personal attack and asserted alarm. The same three strength cutoffs apply to that score. The report omits the separate context cutoff for this rubric. This option applies to the benchmark.
 
+Use `--single-question-candidate` to compare a shorter Normal rubric with the existing single-title baseline. The candidate asks one question per title and uses a cutoff of `0.86`. The baseline keeps its two questions and Normal cutoffs. Add `--prepare --packet <review.html>` for an offline audit before scoring a new review. [Development results](project-plan.html#december-9-normal-development)
+
+Use `--normal-topics-candidate` to evaluate the expanded Normal rubric. It asks about harmful framing and a distressing main subject in the same request. A score of `0.83` or higher on either question qualifies when both answers arrive. The existing single-title scorer stays the benchmark reference. Use fresh labels with the expanded Normal guidance before considering release. [Expanded Normal results](project-plan.html#normal-topics-development)
+
 Use `--confirm-borderline` to test a second Jev pass on titles Normal would flag and Weak would keep. These titles have a negativity score of at least 89% and below 95%, with ordinary context below 60%. The second pass requires a confirmation score of at least 90%. It keeps the title visible if the confirmation is missing or falls below that threshold. Read `borderlineConfirmation` for how many titles were checked, the extra requests, and the revised quality result. The top-level result and exit status still describe the original comparison. With `--prepare`, `maximumConfirmationRequests` is an upper bound on extra calls. This experiment runs through the benchmark.
 
 Use `--review-borderline-context` to test the same candidates for a clear reason to keep them visible. It withdraws a flag when the context score is at least 70% or the answer is missing. The cutoff came from development replay and stayed fixed for the 68-title test in the [project plan](project-plan.html). The report stores the revised results, case scores, and added requests under `borderlineContextReview`. With `--prepare`, see `maximumContextReviewRequests` for the extra-call upper bound.
@@ -168,7 +172,7 @@ mkdir -p output
 npm run --silent eval:review-packet -- --fresh ./candidate-titles.txt --exclude eval/titles.tsv --exclude ./prior-labels.json > output/fresh-review.html
 ```
 
-The page deduplicates titles and presents them in mixed order. Open it locally, choose **Keep**, **Flag**, or **Skip**, and download `youfilter-holdout.json` whenever you want to pause. Reopen the same packet and choose **Load saved labels** to continue. The import runs offline and checks the file against the packet before applying any labels. **Go to first unlabeled title** brings you back to the remaining work.
+The page deduplicates titles and presents them in mixed order. Use the Normal guidance on the page. A plainly worded title can qualify when its main subject is distressing, such as a deadly event or a major financial crash. Open the packet locally, choose **Keep**, **Flag**, or **Skip**, and download `youfilter-holdout.json` whenever you want to pause. Reopen the same packet and choose **Load saved labels** to continue. The import runs offline and checks the file against the packet before applying any labels. **Go to first unlabeled title** brings you back to the remaining work.
 
 Audit the packet before review, then verify its exported labels and request plan. Use the same exclusions you passed when you built the packet.
 
