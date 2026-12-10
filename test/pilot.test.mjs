@@ -1681,6 +1681,20 @@ test("the public release ZIP contains token-free negativity filtering and only i
 	assert.deepEqual(requests, [[{ id: "t1", title: "Pilot title 0" }]]);
 	toggle.click();
 	await waitFor(() => !card.classList.contains("yt-pilot-preview-blur"));
+
+	const { page: pausedPage, popup: pausedPopup } = setup(t, (url, init) => worker.fetch(new Request(url, init), {
+		...publicEnv, PUBLIC_SCORING_ENABLED: "0",
+	}), 1, "/", release);
+	const pausedCard = pausedPage.document.querySelector("ytd-rich-item-renderer");
+	placeCard(pausedPage, pausedCard);
+	const pausedToggle = pausedPopup.querySelector("#pilot-auto-toggle");
+	const notice = pausedPopup.querySelector("#pilot-cooldown-status");
+	await waitFor(() => !pausedToggle.disabled);
+	assert.equal(notice.hidden, true);
+	pausedToggle.click();
+	await waitFor(() => !notice.hidden);
+	assert.match(notice.textContent, /Title scoring is temporarily paused/);
+	assert.equal(pausedCard.classList.contains("yt-pilot-preview-blur"), false);
 });
 
 test("pilot cache survives a browser restart, fetches only missing scores, and expires after 24 hours", async (t) => {
@@ -1976,7 +1990,7 @@ test("the pilot shows the daily reset time for automatic scoring and keeps it ac
 		return Response.json({ error: "daily_title_limit" }, { status: 429, headers: { "Retry-After": "900" } });
 	}, 2);
 	page.document.querySelectorAll("ytd-rich-item-renderer").forEach(card => placeCard(page, card));
-	const banner = popup.querySelector("#pilot-daily-limit");
+	const banner = popup.querySelector("#pilot-cooldown-status");
 	const toggle = popup.querySelector("#pilot-auto-toggle");
 	await waitFor(() => !toggle.disabled);
 	assert.equal(banner.hidden, true);
@@ -1991,7 +2005,7 @@ test("the pilot shows the daily reset time for automatic scoring and keeps it ac
 
 	restartBackground();
 	const reopened = openPopup();
-	const reopenedBanner = reopened.querySelector("#pilot-daily-limit");
+	const reopenedBanner = reopened.querySelector("#pilot-cooldown-status");
 	await waitFor(() => !reopenedBanner.hidden);
 	assert.equal(reopenedBanner.textContent, banner.textContent);
 	await score(reopened, token);

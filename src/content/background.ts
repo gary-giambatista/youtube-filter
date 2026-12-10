@@ -1,8 +1,8 @@
 import { isClassificationRequest, type Classification, type ClassificationResponse } from "../shared/classification";
 import { JEV_CONTEXT_RUBRIC } from "../shared/jev";
 import { JEV_NORMAL_WATCH_RUBRIC } from "../shared/normalWatch";
-import { isPilotToken, PILOT_COOLDOWN_KEY, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH,
-	readPilotCooldown, readPilotRows, readPilotTitles, type PilotCooldown, type PilotResponse, type PilotRow } from "../shared/pilot";
+import { isPilotToken, PILOT_COOLDOWN_KEY, PILOT_SCORE, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH,
+	readPilotCooldown, readPilotRows, readPilotTitles, readScoringCooldownReason, type PilotCooldown, type PilotResponse, type PilotRow } from "../shared/pilot";
 import { EMPTY_PILOT_METRICS, PILOT_METRIC_KEYS, PILOT_METRICS_KEY, readCount, readPilotMetrics, type PilotMetrics } from "../shared/pilotMetrics";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../shared/retryAfter";
 import { initializePilotAutomaticAccess } from "./pilotAutomaticAccess";
@@ -205,9 +205,8 @@ async function fetchPilotScores(items: { id: string; title: string }[], token: s
 			const delay = retryAfterSeconds(response.headers.get("retry-after"), now)
 				?? (response.status === 429 ? DEFAULT_RETRY_AFTER_SECONDS : undefined);
 			if (delay) {
-				const body: unknown = response.status === 429 ? await response.json().catch(() => undefined) : undefined;
-				const reason = body && typeof body === "object" && "error" in body && body.error === PILOT_DAILY_LIMIT_ERROR
-					? PILOT_DAILY_LIMIT_ERROR : undefined;
+				const body: unknown = await response.json().catch(() => undefined);
+				const reason = body && typeof body === "object" && "error" in body ? readScoringCooldownReason(body.error) : undefined;
 				return { retryAt: now + delay * 1_000, reason };
 			}
 		}

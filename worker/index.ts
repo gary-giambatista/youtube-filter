@@ -1,6 +1,6 @@
 import { buildJevRequest, JEV_CONTEXT_RUBRIC, JEV_CONTEXT_SUFFIX, JEV_MODEL, readJevProbability } from "../src/shared/jev.ts";
 import { JEV_NORMAL_WATCH_RUBRIC, normalWatchScoring } from "../src/shared/normalWatch.ts";
-import { isPilotToken, PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH } from "../src/shared/pilot.ts";
+import { isPilotToken, PILOT_BATCH_SIZE, PILOT_DAILY_LIMIT_ERROR, PILOT_SCORE_PATH, PUBLIC_SCORE_PATH, SCORING_PAUSED_ERROR } from "../src/shared/pilot.ts";
 import { readCount } from "../src/shared/pilotMetrics.ts";
 import { DEFAULT_RETRY_AFTER_SECONDS, retryAfterSeconds } from "../src/shared/retryAfter.ts";
 
@@ -102,14 +102,14 @@ export function createWorker(providerFetch: typeof fetch = (input, init) => fetc
 			const budget = publicScoring ? env.PUBLIC_TITLE_BUDGET : env.PILOT_TITLE_BUDGET;
 			const limitKey = publicScoring ? request.headers.get("cf-connecting-ip") : "youfilter-scoring-pilot";
 			if (publicScoring) {
-				if (env.PUBLIC_SCORING_ENABLED !== "1") return respond({ error: "scoring_paused" }, 503, { "Retry-After": PAUSE_SECONDS });
+				if (env.PUBLIC_SCORING_ENABLED !== "1") return respond({ error: SCORING_PAUSED_ERROR }, 503, { "Retry-After": PAUSE_SECONDS });
 				if (!limiter || !budget || !limitKey) return respond({ error: "unavailable" }, 503);
 			} else {
 				const token = env.YOUFILTER_PILOT_TOKEN;
 				if (!isPilotToken(token)) return respond({ error: "unavailable" }, 503);
 				if (env.HOSTED_PILOT === "1" && (!limiter || !budget || token.length < 32)) return respond({ error: "unavailable" }, 503);
 				if (!await authorized(request.headers.get("authorization"), token)) return respond({ error: "unauthorized" }, 401);
-				if (env.PILOT_SCORING_PAUSED === "1") return respond({ error: "scoring_paused" }, 503, { "Retry-After": PAUSE_SECONDS });
+				if (env.PILOT_SCORING_PAUSED === "1") return respond({ error: SCORING_PAUSED_ERROR }, 503, { "Retry-After": PAUSE_SECONDS });
 			}
 			if (!env.TYPESAFE_API_KEY) return respond({ error: "unavailable" }, 503);
 			if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") {

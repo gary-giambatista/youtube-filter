@@ -30,14 +30,14 @@
     },
     "public": {
       "name": "youfilter-scoring-public",
-      "workers_dev": false,
+      "workers_dev": true,
       "preview_urls": false,
       "observability": {
         "enabled": true,
         "logs": { "enabled": true, "invocation_logs": false },
         "traces": { "enabled": false }
       },
-      "vars": { "SCORING_MODE": "public", "PUBLIC_SCORING_ENABLED": "0" },
+      "vars": { "SCORING_MODE": "public", "PUBLIC_SCORING_ENABLED": "0", "PUBLIC_DAILY_TITLE_LIMIT": "512" },
       "secrets": { "required": ["TYPESAFE_API_KEY"] },
       "durable_objects": {
         "bindings": [{ "name": "PUBLIC_TITLE_BUDGET", "class_name": "PilotTitleBudget" }]

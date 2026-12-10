@@ -23,7 +23,8 @@ assert.equal(config.exports[budget.class_name]?.storage, "sqlite", "The title co
 if (publicScoring) {
 	assert.equal(config.vars.SCORING_MODE, "public");
 	assert.equal(config.vars.PUBLIC_SCORING_ENABLED, "0");
-	assert.equal(config.workers_dev, false);
+	assert.equal(config.vars.PUBLIC_DAILY_TITLE_LIMIT, "512");
+	assert.equal(config.workers_dev, true);
 	assert.equal(config.routes?.length ?? 0, 0);
 } else {
 	assert.equal(config.vars.HOSTED_PILOT, "1");

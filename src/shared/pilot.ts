@@ -11,6 +11,7 @@ export const PILOT_AUTOMATIC_TITLE_LIMIT = PILOT_BATCH_SIZE * PILOT_AUTOMATIC_BA
 export const PILOT_TOKEN_KEY = "youfilterPilotToken";
 export const PILOT_COOLDOWN_KEY = "pilotScoreCooldown";
 export const PILOT_DAILY_LIMIT_ERROR = "daily_title_limit";
+export const SCORING_PAUSED_ERROR = "scoring_paused";
 export const PILOT_COLLECT = "youfilterPilotCollect";
 export const PILOT_SCORE = "youfilterPilotScore";
 export const PILOT_AUTO_STATE = "youfilterPilotAutoState";
@@ -74,13 +75,17 @@ export function readPilotPreviewOptions(value: unknown): PilotPreviewOptions | u
 	};
 }
 
-export type PilotCooldown = { retryAt: number; reason?: typeof PILOT_DAILY_LIMIT_ERROR };
+export function readScoringCooldownReason(value: unknown) {
+	if (value === PILOT_DAILY_LIMIT_ERROR || value === SCORING_PAUSED_ERROR) return value;
+}
+
+export type PilotCooldown = { retryAt: number; reason?: ReturnType<typeof readScoringCooldownReason> };
 
 export function readPilotCooldown(value: unknown): PilotCooldown | undefined {
 	if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return { retryAt: value };
 	if (!value || typeof value !== "object" || !("retryAt" in value)
 		|| typeof value.retryAt !== "number" || !Number.isSafeInteger(value.retryAt) || value.retryAt <= 0) return;
-	const reason = "reason" in value && value.reason === PILOT_DAILY_LIMIT_ERROR ? value.reason : undefined;
+	const reason = "reason" in value ? readScoringCooldownReason(value.reason) : undefined;
 	return { retryAt: value.retryAt, reason };
 }
 

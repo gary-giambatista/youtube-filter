@@ -33,15 +33,15 @@ async function initialize() {
 async function initializeScoring() {
 	const section = document.querySelector<HTMLElement>("main");
 	const panel = section?.querySelector<HTMLElement>("#pilot");
-	const dailyLimitStatus = panel?.querySelector<HTMLElement>("#pilot-daily-limit");
+	const cooldownStatus = panel?.querySelector<HTMLElement>("#pilot-cooldown-status");
 	const automaticDestination = panel?.querySelector("#pilot-auto-destination");
-	if (!section || !panel || !dailyLimitStatus || !automaticDestination) return;
+	if (!section || !panel || !cooldownStatus || !automaticDestination) return;
 	const local = __YOUFILTER_SCORING_ORIGIN__ === LOCAL_PILOT_ORIGIN;
 	automaticDestination.textContent = __YOUFILTER_PUBLIC_SCORING__ ? "the YouFilter scoring server on Cloudflare and TypeSafe"
 		: !__YOUFILTER_PILOT__ ? "the local scoring fixture on this device"
 		: local ? "the local YouFilter scoring server and TypeSafe" : "the YouFilter scoring server on Cloudflare and TypeSafe";
 	panel.hidden = false;
-	const showDailyLimit = watchDailyLimit(dailyLimitStatus);
+	const showCooldown = watchScoringCooldown(cooldownStatus);
 	if (!__YOUFILTER_PILOT__) {
 		initializeAutomaticOptions(section);
 		void initializeAutomaticToggle(section);
@@ -123,7 +123,7 @@ async function initializeScoring() {
 			const cacheNote = response.cachedCount ? ` (${response.cachedCount} cached)` : "";
 			const summary = `Scored ${scored} of ${response.rows.length} recommendations${cacheNote}.`;
 			if (response.reason === PILOT_DAILY_LIMIT_ERROR) {
-				showDailyLimit(response);
+				showCooldown(response);
 				status.textContent = scored ? summary : "";
 			} else if (response.retryAt) {
 				const seconds = Math.ceil((response.retryAt - Date.now()) / 1_000);
@@ -155,19 +155,23 @@ function focusPilotToken(tokenField: HTMLInputElement) {
 	tokenField.focus();
 }
 
-function watchDailyLimit(status: HTMLElement) {
+function watchScoringCooldown(status: HTMLElement) {
 	let timeout: number | undefined;
 	const show = (value: unknown) => {
 		window.clearTimeout(timeout);
 		const pause = readPilotCooldown(value);
-		if (pause?.reason !== PILOT_DAILY_LIMIT_ERROR || pause.retryAt <= Date.now() || !Number.isFinite(new Date(pause.retryAt).getTime())) {
+		if (!pause?.reason || pause.retryAt <= Date.now() || !Number.isFinite(new Date(pause.retryAt).getTime())) {
 			status.hidden = true;
 			status.textContent = "";
 			return;
 		}
-		const reset = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }).format(pause.retryAt);
 		status.hidden = false;
-		status.textContent = `Daily scoring limit reached. Try again after ${reset} (local time).`;
+		if (pause.reason === PILOT_DAILY_LIMIT_ERROR) {
+			const reset = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }).format(pause.retryAt);
+			status.textContent = `Daily scoring limit reached. Try again after ${reset} (local time).`;
+		} else {
+			status.textContent = "Title scoring is temporarily paused. Recommendations without scores stay visible.";
+		}
 		timeout = window.setTimeout(() => show(pause), Math.min(pause.retryAt - Date.now(), 2_147_483_647));
 	};
 	let changed = false;

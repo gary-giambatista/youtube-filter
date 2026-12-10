@@ -47,7 +47,7 @@
     <div class="wrap">
       <a href="project-plan.html#scoring-cost-forecast">YouFilter.ai project plan</a>
       <h1>Scoring cost forecast</h1>
-      <p>The December 8 Normal benchmark measured Jev usage on 87 titles. Use the observed rates to estimate a month of filtering at your expected traffic.</p>
+      <p>Estimate a month of filtering from the 55-title holdout that qualified the release scorer. Earlier approaches are available for comparison.</p>
     </div>
   </header>
   <main class="wrap">
@@ -59,7 +59,8 @@
           <legend>Assumptions</legend>
           <label class="full">Scoring approach
             <select id="approach">
-              <option value="batch">16-title batches</option>
+              <option value="release">Release scorer, up to 16 titles per batch</option>
+              <option value="batch">Earlier 16-title batches</option>
               <option value="review-low">Batches with follow-up, lower observed usage</option>
               <option value="review-high">Batches with follow-up, higher observed usage</option>
               <option value="single">Single-title baseline</option>
@@ -76,10 +77,10 @@
           <h3 id="results-title">Monthly estimate</h3>
           <dl>
             <div><dt>Uncached titles</dt><dd><output id="uncached-out" for="users titles cache days">1,920,000</output></dd></div>
-            <div><dt>Estimated Jev calls</dt><dd><output id="calls-out" for="approach users titles cache days">132,414</output></dd></div>
-            <div><dt>Jev cost</dt><dd><output id="jev-out" for="approach users titles cache days price">$22.49</output></dd></div>
+            <div><dt>Estimated Jev calls</dt><dd><output id="calls-out" for="approach users titles cache days">139,636</output></dd></div>
+            <div><dt>Jev cost</dt><dd><output id="jev-out" for="approach users titles cache days price">$30.89</output></dd></div>
             <div><dt>Other costs</dt><dd><output id="other-out" for="other">$0.00</output></dd></div>
-            <div class="total"><dt>Total</dt><dd><output id="total-out" for="approach users titles cache days price other">$22.49</output></dd></div>
+            <div class="total"><dt>Total</dt><dd><output id="total-out" for="approach users titles cache days price other">$30.89</output></dd></div>
           </dl>
           <p id="forecast-status" class="muted" role="status" hidden>Enter values within the ranges shown by the form to update the estimate.</p>
         </div>
@@ -87,8 +88,13 @@
       <p class="muted">Assumes batch fill and title lengths like this packet. Shorter batches can cost more per title. Jev charges for input tokens. Add hosting to the estimate when you know your plan and usage. <a href="https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost">TypeSafe pricing</a></p>
     </section>
 
+    <section aria-labelledby="release-sample-title">
+      <h2 id="release-sample-title">Measured on the release holdout</h2>
+      <p>Each pass checked 55 titles in four Jev calls and used 21,069 input tokens. The release scorer cost about $0.01609 per 1,000 uncached titles at the published rate. At the staged Worker’s full allowance of 512 title evaluations a day, that is about $0.25 in Jev usage over 30 days. The calculator also supports higher traffic estimates for planning. <a href="project-plan.html#normal-watch-holdout">Normal holdout results</a> <a href="https://docs.typesafe.ai/models">TypeSafe model pricing</a></p>
+    </section>
+
     <section aria-labelledby="measured-title">
-      <h2 id="measured-title">Measured on the Normal scorecard</h2>
+      <h2 id="measured-title">Earlier approaches</h2>
       <div class="table-wrap">
         <table aria-label="December 8 benchmark costs and precision">
           <thead><tr><th scope="col">Approach</th><th scope="col">Calls per 87 titles</th><th scope="col">Precision</th><th scope="col">Jev per 1,000 titles</th></tr></thead>
@@ -110,12 +116,12 @@
   </main>
   <script>
     const measured = {
-      batch: { tokens: 24269, calls: 6 },
-      'review-low': { tokens: 27889, calls: 7 },
-      'review-high': { tokens: 29428, calls: 11 },
-      single: { tokens: 49394, calls: 87 }
+      release: { titles: 55, tokens: 21069, calls: 4 },
+      batch: { titles: 87, tokens: 24269, calls: 6 },
+      'review-low': { titles: 87, tokens: 27889, calls: 7 },
+      'review-high': { titles: 87, tokens: 29428, calls: 11 },
+      single: { titles: 87, tokens: 49394, calls: 87 }
     };
-    const sampleSize = 87;
     const form = document.getElementById('forecast');
     const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
     const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -131,10 +137,11 @@
       status.hidden = true;
       const rate = measured[document.getElementById('approach').value];
       const titles = input('users') * input('titles') * input('days') * (1 - input('cache') / 100);
-      const jev = (titles / sampleSize) * rate.tokens * input('price') / 1_000_000;
+      const samples = titles / rate.titles;
+      const jev = samples * rate.tokens * input('price') / 1_000_000;
       const other = input('other');
       document.getElementById('uncached-out').value = whole.format(titles);
-      document.getElementById('calls-out').value = whole.format((titles / sampleSize) * rate.calls);
+      document.getElementById('calls-out').value = whole.format(samples * rate.calls);
       document.getElementById('jev-out').value = dollars.format(jev);
       document.getElementById('other-out').value = dollars.format(other);
       document.getElementById('total-out').value = dollars.format(jev + other);

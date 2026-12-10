@@ -153,10 +153,10 @@
 
     <section id="public-scoring" aria-labelledby="public-scoring-title">
       <h2 id="public-scoring-title">Public scoring design</h2>
-      <p class="callout">The public Worker uses the Watch-focused scorer that passed the independent Normal holdout. The Worker and ZIP packaging are tested locally. The checked-in profile has scoring paused and no public route. Production still needs a verified host and daily allowance.</p>
+      <p class="callout">The public Worker uses the Watch-focused scorer that passed the independent Normal holdout. It is deployed at <code>youfilter-scoring-public.youfilter.workers.dev</code> with scoring paused and a separate daily allowance of 512 title evaluations per UTC day.</p>
       <ol class="steps">
-        <li>Choose the Jev rubric and batching approach using a fresh blind review and measured cost. Use the same scoring contract in the production Worker and the packaged extension.</li>
-        <li>Use the separate public profile for free filtering. It rate-limits requests using Cloudflare’s client IP header and reserves each deduplicated title against its own daily allowance. Keep credentials and the pause switch on the server. Reserve capacity for any follow-up provider calls when the validated scorer is integrated.</li>
+        <li>The production Worker and packaged extension use the single-score <code>negativity-normal-watch-v1</code> contract established through blind review and cost comparison.</li>
+        <li>The public profile allows 12 requests per minute per client IP at each Cloudflare location. A shared Durable Object reserves daily capacity for each distinct title in a batch before the Worker calls Jev. The TypeSafe API key and scoring pause switch are managed on the Worker.</li>
         <li>Keep cached results usable and leave fresh titles visible when scoring is paused, unavailable, or out of capacity. Verify these paths on the exact release ZIP.</li>
       </ol>
       <p class="refs"><a href="project-plan.html#base-release-checklist">Base release checklist</a> <a href="project-plan.html#marketing-release">Website release handoff</a></p>

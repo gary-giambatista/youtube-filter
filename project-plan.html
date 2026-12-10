@@ -554,8 +554,8 @@
 
       <section id="scoring-cost-forecast" aria-labelledby="scoring-cost-title">
         <h2 id="scoring-cost-title">Scoring cost forecast</h2>
-        <p>The December 8 run used 114 Jev calls and 123,477 input tokens, estimated at $0.00519 at the published rate. Initial batches averaged about $0.01172 per 1,000 uncached titles, compared with $0.02385 for single-title calls. Follow-ups raised the batch estimate to $0.01346–$0.01421 per 1,000. <a href="https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost">TypeSafe pricing</a></p>
-        <p>At 1,000 daily filtering users and 64 uncached titles each per day for 30 days, the initial batch estimate is $22.49 for Jev. Estimate Cloudflare separately based on Worker and SQLite Durable Object usage and the plan’s allowances. Update the assumptions as real usage becomes available. <a href="release-costs.html">Open the cost calculator</a></p>
+        <p>The qualified Watch-focused scorer used 21,069 input tokens and four calls per 55-title pass. At the published Jev rate, that is about $0.01609 per 1,000 uncached titles and $0.25 over 30 days at full use of the staged Worker’s 512-title daily allowance. <a href="#normal-watch-holdout">Release holdout</a> <a href="https://docs.typesafe.ai/models">TypeSafe pricing</a></p>
+        <p>At 1,000 daily filtering users and 64 uncached titles per user per day, the same scoring mix projects to $30.89 per 30 days in Jev usage. That traffic would require raising the staged allowance. Estimate Cloudflare separately based on Worker and SQLite Durable Object usage and the plan’s allowances. <a href="release-costs.html">Open the cost calculator</a></p>
       </section>
 
       <section id="milestones" aria-labelledby="milestones-title">
@@ -574,7 +574,12 @@
       <section id="base-release-checklist" aria-labelledby="base-release-title">
         <h2 id="base-release-title">Base release checklist</h2>
         <p>The free release uses negativity as its sole title-based filter. Existing Hide Shorts stays available as a local switch. Users enable negativity filtering with per-tab consent. Relax, custom tags, accounts, and payments are later work.</p>
-        <p class="decision" id="release-preparation-status">The Watch-focused scorer passed the independent Normal holdout and is wired into the local public Worker and token-free extension build. Gary confirmed that TypeSafe enabled zero data retention. Next, configure the production hostname and daily allowance and verify the final Chrome ZIP with the production endpoint before submitting the Store update. <a href="#normal-watch-holdout">Benchmark results</a> <a href="README.md#prepare-the-token-free-negativity-release">Build and smoke test commands</a></p>
+        <p class="decision" id="release-preparation-status">The Watch-focused scorer passed the independent Normal holdout, and Gary confirmed that TypeSafe enabled zero data retention. The dedicated release Worker at <code>youfilter-scoring-public.youfilter.workers.dev</code> is staged and paused with a shared allowance of 512 title evaluations per UTC day. Keep the Store update on hold while confirming the existing listing version, smoke-testing populated YouTube feeds, and preparing the versioned privacy policy and reviewer assets. <a href="#normal-watch-holdout">Benchmark results</a> <a href="README.md#prepare-the-token-free-negativity-release">Build and smoke test commands</a></p>
+        <details>
+          <summary>December 10 hosted release check</summary>
+          <p>Chrome loaded the provisional <code>0.3.4</code> archive in a fresh profile with synthetic Watch recommendations. After token-free tab opt-in, it blurred the distressing title and kept the ordinary title visible. Reveal and tab opt-out worked. With hosted scoring paused, the popup explained the pause and left both cards visible. The Worker returned scores for three client IDs covering two distinct titles during the capped test window.</p>
+          <p>The test capped scoring at 64 evaluations per UTC day under Worker version <code>7f0667fa-2611-4369-9c0a-2f13c00b2037</code>. The paused version <code>2b651929-d96a-4088-9539-cdc33ec5cc24</code> was restored and returned HTTP 503 with a 60-second retry interval. The provisional archive’s SHA-256 is <code>06b75c49a2230c93a613e894a1704dbf5bdcc7029cd19cf37b5f2ceedb6b2943</code>.</p>
+        </details>
         <ol class="steps">
           <li><h3>Qualify the scorer</h3><p>Get an independent pass using the Normal rubric, then run the pinned benchmark on the fresh packet. Require at least 90% precision in both 16-title batch orders and complete answers with the expected IDs. Allow up to a two-percentage-point increase in false-positive rate and a two-point drop in recall from the single-title baseline. Compare requests and input tokens per 1,000 uncached titles for the passing approaches. <a href="README.md#prepare-a-fresh-blind-review">Holdout instructions</a></p></li>
           <li><h3>Verify the public scoring service</h3><p>Deploy the passing approach behind the production endpoint with token-free opt-in, rate limiting, and a shared daily scoring cap. Reserve capacity before each Jev call, including follow-ups. Verify deduplication, missing answers, cooldowns, the pause switch, and rollback. Keep credentials server-side. <a href="architecture.html#public-scoring">Public scoring design</a></p></li>
@@ -588,11 +593,11 @@
       <section id="store-review" aria-labelledby="store-review-title">
         <h2 id="store-review-title">Chrome Web Store review</h2>
         <h3 id="negativity-store-draft">Negativity release draft</h3>
-        <p class="notice">This draft uses the private pilot’s per-tab opt-in and title-scoring behavior. Verify the wording against the packaged build and TypeSafe’s confirmed retention settings before submitting.</p>
+        <p class="notice">The release build asks for title-sharing consent in each tab. Verify this draft against the final ZIP and the versioned privacy policy before submitting.</p>
         <div class="stack">
           <div>
             <h4>Store Listing</h4>
-            <p>Blur or hide YouTube recommendations whose titles use hostility or alarmism. Open YouFilter.ai from the Chrome toolbar to opt in on YouTube Home or a watch page. Choose how strongly to filter. You can reveal a blurred recommendation, restore hidden cards, or turn filtering off for the tab. The separate Hide Shorts switch works on your device.</p>
+            <p>Blur or hide YouTube recommendations with hostile, alarmist, or distressing titles. Open YouFilter.ai from the Chrome toolbar to opt in on YouTube Home or a watch page. Choose how strongly to filter. You can reveal a blurred recommendation, restore hidden cards, or turn filtering off for the tab. The separate Hide Shorts switch works on your device.</p>
             <p>When you enable negativity filtering, YouFilter sends recommendation titles to its scoring service on Cloudflare and to TypeSafe. YouFilter uses the scores to decide which recommendations to blur or hide. <a href="https://developer.chrome.com/docs/webstore/cws-dashboard-listing">Store listing guidance</a></p>
           </div>
           <div>
