@@ -1,4 +1,4 @@
-import { APIError, TypeSafeClient } from "@typesafe-ai/sdk";
+import { APIError, TypeSafeClient, type SystemOneRequest } from "@typesafe-ai/sdk";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
@@ -46,7 +46,7 @@ export function makeHoldoutExamples(items: readonly HoldoutItem[]): Example[] {
 }
 
 type BatchScoring = {
-	buildRequest: (items: Example[]) => ReturnType<typeof buildJevRequest>;
+	buildRequest: (items: Example[]) => SystemOneRequest;
 	readScore: (id: string, answers: Record<string, unknown>) => number | undefined;
 	hasContext?: true;
 };

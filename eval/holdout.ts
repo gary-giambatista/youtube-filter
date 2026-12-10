@@ -14,7 +14,7 @@ import { matchesNegativity, NEGATIVITY_MATCH_STRENGTHS } from "../src/shared/neg
 import { AMBIGUITY_CUTOFFS, compactContextScoring, createBundledReview } from "./bundledReview.ts";
 import { checkQualityGate, DEFAULT_CONTEXT_LIMIT, makeBatches, makeHoldoutExamples, measure, measureBatches, MIN_INTERVAL_MS,
 	QUALITY_GATE, readExamples, summarize } from "./jev.ts";
-import { normalCandidates } from "./normalScoring.ts";
+import { isNormalCandidate, normalCandidates } from "./normalScoring.ts";
 import { readReviewPacketTitles } from "./packetTitles.ts";
 
 const SEEDS = ["a", "b"];
@@ -154,7 +154,7 @@ export async function evaluateHoldout(
 	const baselineMeasurement = await measure(client, examples, 1, SEEDS[0], interval, rubric);
 	const grouping = flagReview === "feed-batches" || flagReview === "paired-feed-batches" ? flagReview : "pooled";
 	const compareGroupings = flagReview === "compare-groupings";
-	const candidate = flagReview === "single-question" || flagReview === "normal-topics" ? normalCandidates[flagReview] : undefined;
+	const candidate = isNormalCandidate(flagReview) ? normalCandidates[flagReview] : undefined;
 	const compact = flagReview === "compact" || compareGroupings || grouping !== "pooled";
 	const batchScoring = candidate?.scoring ?? (compact ? compactContextScoring : rubric);
 	const measurements: (typeof baselineMeasurement)[] = [];
@@ -362,7 +362,7 @@ export async function evaluateHoldout(
 }
 
 function validateReviewRubric(flagReview: FlagReview, rubric: string) {
-	if ((flagReview === "single-question" || flagReview === "normal-topics") && rubric !== JEV_CONTEXT_RUBRIC) {
+	if (isNormalCandidate(flagReview) && rubric !== JEV_CONTEXT_RUBRIC) {
 		throw new Error(`The ${flagReview} candidate uses ${JEV_CONTEXT_RUBRIC} as its single-title baseline.`);
 	}
 	if ((flagReview === "context-conflicts" || flagReview === "bundled") && !isJevContextRubric(rubric)) {
@@ -392,11 +392,12 @@ async function main() {
 			"compare-review-groupings": { type: "boolean" },
 			"single-question-candidate": { type: "boolean" },
 			"normal-topics-candidate": { type: "boolean" },
+			"normal-candidate": { type: "string" },
 		},
 		allowPositionals: true,
 	});
 	if (!positionals.length && !(values.prepare && values.packet)) {
-		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact | --review-feed-batches [--pool-adjacent] | --compare-review-groupings | --single-question-candidate | --normal-topics-candidate] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
+		throw new Error("Usage: npm run eval:holdout -- [--prepare] [--packet <review.html>] [--rubric <rubric>] [--confirm-borderline | --review-borderline-context | --review-all-flags | --review-context-conflicts | --review-bundled | --review-compact | --review-feed-batches [--pool-adjacent] | --compare-review-groupings | --normal-candidate <name>] [--exclude <corpus.tsv|review.json>] <review.json> [more-reviews.json ...]. Omit labels with --prepare --packet to audit the assignment.");
 	}
 	if (!isJevContextRubric(values.rubric) && values.rubric !== JEV_EXPLICIT_FRAMING_RUBRIC) {
 		throw new Error(`Use one of ${[...JEV_CONTEXT_RUBRICS, JEV_EXPLICIT_FRAMING_RUBRIC].join(", ")} for --rubric.`);
@@ -411,11 +412,15 @@ async function main() {
 	const compareGroupings = values["compare-review-groupings"];
 	const singleQuestion = values["single-question-candidate"];
 	const normalTopics = values["normal-topics-candidate"];
-	const candidate = normalTopics ? "normal-topics" : singleQuestion ? "single-question" : undefined;
+	const namedCandidate = values["normal-candidate"];
+	if (namedCandidate !== undefined && !isNormalCandidate(namedCandidate)) {
+		throw new Error(`Use one of ${Object.keys(normalCandidates).join(", ")} for --normal-candidate.`);
+	}
+	const candidate = namedCandidate ?? (normalTopics ? "normal-topics" : singleQuestion ? "single-question" : undefined);
 	const reviewCompact = values["review-compact"] || reviewFeedBatches || compareGroupings;
 	if (values["pool-adjacent"] && !reviewFeedBatches) throw new Error("--pool-adjacent requires --review-feed-batches.");
 	if ([confirmBorderline, reviewBorderlineContext, reviewAllFlags, reviewContextConflicts, reviewBundled,
-		values["review-compact"], reviewFeedBatches, compareGroupings, singleQuestion, normalTopics].filter(Boolean).length > 1) {
+		values["review-compact"], reviewFeedBatches, compareGroupings, singleQuestion, normalTopics, namedCandidate].filter(Boolean).length > 1) {
 		throw new Error("Choose one flag review option at a time.");
 	}
 	const grouping = values["pool-adjacent"] ? "paired-feed-batches" : reviewFeedBatches ? "feed-batches" : "pooled";

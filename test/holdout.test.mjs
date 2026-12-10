@@ -61,6 +61,10 @@ test("prepare reports sample counts, conflicts, and prior-title exclusions witho
 	assert.deepEqual(normalTopicsPlan.candidate, { rubric: "normal-topics", cutoff: 0.83 });
 	assert.equal(normalTopicsPlan.plannedRequests, 4);
 	await assert.rejects(run("--prepare", "--normal-topics-candidate", "--single-question-candidate"), /Choose one flag review option/);
+	const normalWatchPlan = JSON.parse((await run("--prepare", "--normal-candidate", "normal-watch")).stdout);
+	assert.deepEqual(normalWatchPlan.candidate, { rubric: "normal-watch", cutoff: 0.83 });
+	assert.equal(normalWatchPlan.plannedRequests, 4);
+	await assert.rejects(run("--prepare", "--normal-candidate", "unknown"), /Use one of.*normal-watch/);
 	const confirmationPlan = JSON.parse((await run("--prepare", "--confirm-borderline")).stdout);
 	assert.equal(confirmationPlan.plannedRequests, 4);
 	assert.equal(confirmationPlan.maximumConfirmationRequests, 2);
@@ -523,6 +527,15 @@ test("the holdout gate uses both batch orders and excludes disputed and previous
 				assert.notEqual(title, "Disputed headline");
 				assert.notEqual(title, "Previously reviewed title");
 				const negative = title === "Z hostile headline";
+				if (questions[id + "_topic"]?.type === "choice") {
+					answers[id] = { type: "noul", noul: 0.1 };
+					const score = negative ? 0.83 : 0.82;
+					answers[id + "_topic"] = { type: "choice", probabilities: {
+						distressing_subject: score, explanatory_context: 0,
+						ordinary_or_unclear: negative && requests.length === 4 ? 0 : 1 - score,
+					} };
+					continue;
+				}
 				if (Object.hasOwn(questions, id + "_topic")) {
 					answers[id] = { type: "noul", noul: 0.1 };
 					if (!(negative && requests.length === 4)) answers[id + "_topic"] = { type: "noul", noul: negative ? 0.83 : 0.82 };
@@ -578,4 +591,13 @@ test("the holdout gate uses both batch orders and excludes disputed and previous
 	assert.equal(topics.batched[0].recall, 1);
 	assert.deepEqual(topics.batched[1].missingIds, ["t002"]);
 	assert.equal(topics.passed, false);
+
+	requests.length = 0;
+	const watch = await evaluateHoldout(client, prepared, 0, undefined, "normal-watch");
+	assert.deepEqual(requests, [1, 1, 2, 2]);
+	assert.deepEqual(watch.candidate, { rubric: "normal-watch", cutoff: 0.83 });
+	assert.equal(watch.batched[0].precision, 1);
+	assert.equal(watch.batched[0].recall, 1);
+	assert.deepEqual(watch.batched[1].missingIds, ["t002"]);
+	assert.equal(watch.passed, false);
 });
