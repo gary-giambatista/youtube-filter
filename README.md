@@ -46,6 +46,8 @@ To package negativity filtering, run `npm run package:extension -- --version <ne
 
 The public build uses the Watch-focused rubric that passed the independent Normal holdout. The Worker returns one match score per title under the `negativity-normal-watch-v1` rubric. The private pilot returns its original negativity and ordinary-context scores. Test the final Chrome ZIP with the production Worker before submission. Verify that the live Worker returns `503 scoring_paused` with `Retry-After: 60` after restoring the paused profile from a test window. [Base release checklist](project-plan.html#base-release-checklist) · [Scoring cost forecast](release-costs.html)
 
+The friends-and-family beta uses the same token-free release ZIP on the existing Private Store listing. Cloudflare serves the versioned privacy policy even while scoring is paused. [Private beta checklist](project-plan.html#private-beta) · [Privacy policy for version 0.3.4](https://youfilter-scoring-public.youfilter.workers.dev/privacy-policy/negativity-0.3.4.html)
+
 The [revival plan](project-plan.html) tracks the remaining work. The [architecture](architecture.html) describes the builds, the scoring flow, and where data is stored.
 
 To run the live Jev benchmark, set `TYPESAFE_API_KEY` in your local environment or the git-ignored `.env.local` file and run `npm run eval:jev -- calibration 0.8`. The command sends only the synthetic calibration titles to TypeSafe and reports accuracy, incomplete answers, latency, rate-limit responses, and token usage by batch size. Review the labels and choose the threshold on calibration results before running `npm run eval:jev -- holdout <threshold>`. Reported IDs correspond to the one-based lines in `eval/titles.tsv`.

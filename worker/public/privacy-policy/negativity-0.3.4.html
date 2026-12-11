@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouFilter.ai Privacy Policy for Version 0.3.4</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.65; }
+    body { max-width: 42rem; margin: 3rem auto; padding: 0 1.25rem; }
+    h1, h2 { line-height: 1.25; }
+    h2 { font-size: 1.25rem; margin-top: 2rem; }
+    a { color: LinkText; text-underline-offset: .18em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>YouFilter.ai Privacy Policy</h1>
+    <p>This policy applies to version 0.3.4 of the YouFilter.ai Chrome extension.</p>
+
+    <h2>What YouFilter reads</h2>
+    <p>YouFilter reads the page address and recommendation cards on YouTube Home and Watch to identify videos and Shorts. It processes the page address and video links in Chrome. Hide Shorts works locally.</p>
+
+    <h2>When titles are shared</h2>
+    <p>Negativity filtering starts off. When you allow title sharing for a tab, Chrome sends uncached recommendation titles and temporary IDs over HTTPS to the YouFilter scoring service on Cloudflare. The service sends deduplicated titles and their temporary IDs to TypeSafe with instructions for scoring. Chrome uses the scores to decide which recommendations to blur or hide.</p>
+    <p>Turn off negativity filtering or close the tab to stop new title sharing from that tab.</p>
+
+    <h2>Storage and retention</h2>
+    <p>Chrome saves filter preferences locally and keeps each tab’s consent for the current browser session. The extension can reuse scores for up to 24 hours. It stores scores with hashed title keys in Chrome’s local extension storage. In incognito, the score cache stays in the extension session. Removing the extension clears its stored settings and scores.</p>
+    <p>The scoring service stores a daily usage count to enforce its limit. Cloudflare processes connection information, including IP addresses, for rate limiting. YouFilter’s TypeSafe organization uses zero data retention for Jev request content. TypeSafe describes technical telemetry and usage metrics separately. <a href="https://help.typesafe.ai/articles/5974925716">TypeSafe data handling</a></p>
+
+    <h2>Chrome Web Store Limited Use</h2>
+    <p>YouFilter’s use of information received from Chrome APIs adheres to the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store User Data Policy, including the Limited Use requirements</a>.</p>
+
+    <h2>Contact and previous policy</h2>
+    <p>Send privacy questions to <a href="mailto:gary.giambatista@gmail.com">gary.giambatista@gmail.com</a>. For earlier versions, see the <a href="https://youfilter.vercel.app/privacy-policy">previous privacy policy</a>.</p>
+  </main>
+</body>
+</html>

@@ -153,11 +153,12 @@
 
     <section id="public-scoring" aria-labelledby="public-scoring-title">
       <h2 id="public-scoring-title">Public scoring design</h2>
-      <p class="callout">The public Worker uses the Watch-focused scorer that passed the independent Normal holdout. It is deployed at <code>youfilter-scoring-public.youfilter.workers.dev</code> with scoring paused and a separate daily allowance of 512 title evaluations per UTC day.</p>
+      <p class="callout">The public Worker uses the Watch-focused scorer that passed the independent Normal holdout. It is deployed at <code>youfilter-scoring-public.youfilter.workers.dev</code> with a separate daily allowance of 512 title evaluations per UTC day. The checked-in profile defaults to paused. <a href="project-plan.html#private-beta">Private beta status</a></p>
       <ol class="steps">
         <li>The production Worker and packaged extension use the single-score <code>negativity-normal-watch-v1</code> contract established through blind review and cost comparison.</li>
         <li>The public profile allows 12 requests per minute per client IP at each Cloudflare location. A shared Durable Object reserves daily capacity for each distinct title in a batch before the Worker calls Jev. The TypeSafe API key and scoring pause switch are managed on the Worker.</li>
         <li>Keep cached results usable and leave fresh titles visible when scoring is paused, unavailable, or out of capacity. Verify these paths on the exact release ZIP.</li>
+        <li>The Worker hosts the versioned privacy policy as a static page. It remains available when scoring is paused. <a href="https://youfilter-scoring-public.youfilter.workers.dev/privacy-policy/negativity-0.3.4.html">Privacy policy for version 0.3.4</a></li>
       </ol>
       <p class="refs"><a href="project-plan.html#base-release-checklist">Base release checklist</a> <a href="project-plan.html#marketing-release">Website release handoff</a></p>
     </section>
